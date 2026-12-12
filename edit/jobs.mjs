@@ -14,6 +14,7 @@ import { probeSource } from './ingest.mjs';
 import { redact } from '../server/logs.mjs';
 import { withFrame, frameOf } from './edl.mjs';
 import { normRatio } from '../engine/ratio.mjs';
+import { brollView, BROLL_MODES } from './broll.mjs';
 
 export { STEPS, EDITS, newEditId, editDir };
 export const ID_RE = /^[\w-]{1,80}$/;
@@ -155,6 +156,7 @@ export async function createEdit(input) {
     source: video, sourceName: input.sourceName || path.basename(video), sourceSeconds: +info.duration.toFixed(2),
     style, ratio, music, musicName: input.musicName || (music ? path.basename(music) : null),
     content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on', target, noMusic: !music && !!input.noMusic,
+    broll: parseBroll(input.broll),
     ...(input.keepAll ? { keepAll: true, reel: input.reel || null, script: String(input.script || '').slice(0, 4000), musicGainDb: Number.isFinite(input.musicGainDb) ? input.musicGainDb : null } : {}),
     // reel cắt từ clip dài (edit/long.mjs): hồ sơ gốc, đoạn đã chọn trên file nguồn ngắn, cách xử lý, ngôn ngữ
     ...(input.long ? { long: { id: String(input.long.id), cand: String(input.long.cand) } } : {}),
@@ -163,6 +165,16 @@ export async function createEdit(input) {
     ...(['vi', 'en'].includes(input.lang) ? { lang: input.lang } : {}),
     createdAt: new Date().toISOString(), error: null, out: null, pid: process.pid,
   });
+}
+
+/** Chế độ b-roll: off (mặc định) · mine (chỉ cảnh của tôi) · free (của tôi + cảnh miễn phí). Sai → throw 400. */
+export function parseBroll(v) {
+  if (v === undefined || v === null || v === '') return 'off';
+  const s = String(v).trim().toLowerCase();
+  const alias = { 'mine+free': 'free', all: 'free', none: 'off', tat: 'off' };
+  const m = alias[s] || s;
+  if (!BROLL_MODES.includes(m)) throw Object.assign(new Error('broll phải là off | mine | free'), { code: 400 });
+  return m;
 }
 
 /** keepRange hợp lệ ({start, end} giây, 0 ≤ start < end ≤ độ dài; head/tail tuỳ chọn) hoặc null. */
@@ -274,7 +286,7 @@ export async function runEditJob(id, { log = () => {} } = {}) {
     try {
       r = await editVideo(job.source, {
         id, style: job.style, ratio: job.ratio || '9:16', music: job.music, noMusic: !!job.noMusic, keepAll: !!job.keepAll, script: job.script, musicGainDb: job.musicGainDb, reel: job.reel, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
-        keepRange: job.keepRange || null, treat: job.treat || null, lang: job.lang || null,
+        keepRange: job.keepRange || null, treat: job.treat || null, lang: job.lang || null, broll: job.broll || 'off',
       });
     } catch (e) { r = { ok: false, id, error: e.message }; }
     const freed = cleanupEdit(id);
@@ -351,6 +363,7 @@ export function manualState(id, rev = null) {
   v.rev = n; v.latest = latest; v.readOnly = n !== latest;
   const job = readEditJob(id);
   v.reel = job?.reel || null; v.keepAll = !!job?.keepAll;
+  v.broll = brollView(edl, id, dir); v.brollMode = job?.broll || 'off';
   v.media = {
     out: outOf(n) && has(outOf(n)) ? url(outOf(n)) : null, outName: outOf(n) || null,
     base: baseOk ? url('base.mp4') : null, clean: cleanOk ? url(CLEAN) : null, music: mf && has(mf) ? url(mf) : null, musicFile: mf && has(mf) ? mf : null,

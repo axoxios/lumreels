@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/studio/create.css" />
 <link rel="stylesheet" href="/studio/long.css" />
 <link rel="stylesheet" href="/studio/studio.css" />
+<link rel="stylesheet" href="/studio/broll.css" />
 <link rel="stylesheet" href="/packs-panel.css" />
 <link rel="stylesheet" href="/doctor-panel.css" />
 </head>
@@ -202,6 +203,15 @@
           <div class="cr-chips" id="crMusic" role="radiogroup" aria-labelledby="crMusicH"></div>
           <label class="sr" for="edMusicFile" data-i18n="ed.musicFileLabel">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
           <div class="ed-file" id="edMusicName"></div>
+        </div>
+        <div class="cr-blk" id="crBrollBlk">
+          <div class="cr-h"><span id="crBrollH" data-i18n="cr.broll">B-roll</span><small data-i18n="cr.brollWhy">cảnh minh hoạ phủ lên hình bạn</small></div>
+          <div class="cr-chips cr-brchips" id="crBroll" role="radiogroup" aria-labelledby="crBrollH" aria-describedby="crBrollHint"></div>
+          <p class="cr-rhint" id="crBrollHint"></p>
+          <div class="cr-bract">
+            <button type="button" class="btn ghost sm" id="crBrollLib"><span id="crBrollLibT" data-i18n="cr.brollLib">Kho cảnh của tôi</span></button>
+            <button type="button" class="btn ghost sm" id="crBrollKey" hidden><span data-i18n="cr.brollKey">Cách lấy khoá miễn phí</span></button>
+          </div>
         </div>
         <div class="cr-blk">
           <div class="cr-h"><span id="crRatioH" data-i18n="ratio.label">Khung hình</span><small class="mono" id="crRatioSize">1080×1920</small></div>

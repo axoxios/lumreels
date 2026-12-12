@@ -48,13 +48,16 @@ export class Player {
     this.video = el('video', null, null, { playsinline: true, preload: 'auto' });
     this.video.playsInline = true;
     this.zoomWrap = el('div', 'st-zw'); this.zoomWrap.append(this.video);
+    // b-roll: cảnh phủ toàn khung trên hình người nói (dưới kính/đồ hoạ/phụ đề — như bước ghép), tiếng gốc giữ nguyên
+    this.brLayer = el('div', 'st-broll', null, { 'aria-hidden': 'true' }); this.brLayer.hidden = true;
+    this.brCur = null;
     this.glassLayer = el('div', 'st-glass', null, { 'aria-hidden': 'true' });
     this.frame = el('iframe', 'st-gframe', null, { sandbox: 'allow-scripts', src: '/studio/gfx-frame.html', tabindex: '-1', 'aria-hidden': 'true', title: 'gfx' });
     this.capLayer = el('div', 'st-cap', null, { 'aria-hidden': 'true' });
     this.capText = el('div', 'st-capt'); this.capLayer.append(this.capText);
     this.capSel = el('div', 'st-capsel'); this.capSel.hidden = true;
     this.badge = el('div', 'st-vbadge'); this.badge.hidden = true;
-    this.box.append(this.zoomWrap, this.glassLayer, this.frame, this.capLayer, this.capSel, this.badge);
+    this.box.append(this.zoomWrap, this.brLayer, this.glassLayer, this.frame, this.capLayer, this.capSel, this.badge);
     this.audio = el('audio', null, null, { preload: 'auto' });
     const ctrl = el('div', 'st-ctrl');
     this.tm = el('span', 'st-time mono');
@@ -202,9 +205,44 @@ export class Player {
     this.ctx.onTime?.(tt);
     const src = this.layerSrc; const doc = this.ctx.store.doc;
     this.paintZoom(src, doc, tt);
+    this.paintBroll(src && doc && !this.ctx.store.cutAt(tt) ? (doc.broll || []).find((b) => tt >= b.start && tt < b.end) : null, tt);
+    if (src && doc) this.preBroll((doc.broll || []).find((b) => b.start > tt && b.start - tt < 4 && b.kind !== 'image'));
     this.paintCap(src && doc && doc.show !== false && !this.ctx.store.cutAt(tt) ? doc.lines.findIndex((l) => tt >= l.start && tt < l.end) : -1, tt);
     this.paintGfx(src && doc ? tt : null);
     this.paintSel();
+  }
+  /** Lớp b-roll: video câm (hoặc ảnh) đúng giờ trong khối; ngoài khối thì ẩn. Không có link (file mất) → ẩn. */
+  /** Tải trước clip b-roll sắp tới (≤ 4 s): tới lúc chèn đã có khung đầu, không chớp đen ~1 s. */
+  preBroll(b) {
+    const url = b && /^\/(?!\/)/.test(b.url || '') ? b.url : null;
+    if (!url || url === this.brCur || this.brPre?.url === url) return;
+    const v = el('video', null, null, { muted: true, playsinline: true, preload: 'auto' }); v.muted = true; v.playsInline = true;
+    v.src = url; v.load();
+    this.brPre = { url, v };
+  }
+  paintBroll(b, tt) {
+    const url = b && /^\/(?!\/)/.test(b.url || '') ? b.url : null;
+    if (!url) { if (!this.brLayer.hidden) { this.brLayer.hidden = true; const v = this.brLayer.querySelector('video'); v?.pause(); } this.brCur = null; return; }
+    this.brLayer.hidden = false;
+    let m = this.brLayer.firstElementChild;
+    const img = b.kind === 'image';
+    if (this.brCur !== url || !m || (img ? m.tagName !== 'IMG' : m.tagName !== 'VIDEO')) {
+      this.brCur = url;
+      if (!img && this.brPre?.url === url) { m = this.brPre.v; this.brPre = null; } // đã tải trước
+      else {
+        m = img ? el('img', null, null, { alt: '', decoding: 'async' }) : el('video', null, null, { muted: true, playsinline: true, preload: 'auto' });
+        if (!img) { m.muted = true; m.playsInline = true; }
+        m.src = url;
+      }
+      this.brLayer.replaceChildren(m);
+    }
+    if (img) return;
+    const off = Math.max(0, tt - b.start);
+    const want = m.duration ? Math.min(off, Math.max(0, m.duration - 0.05)) : off; // clip ngắn hơn khối: giữ khung cuối
+    const playing = !this.video.paused && !this.video.ended;
+    if (!playing || Math.abs(m.currentTime - want) > 0.3) { try { m.currentTime = want; } catch { /* chưa nạp */ } }
+    if (playing && m.paused && off < (m.duration || Infinity)) m.play().catch(() => {});
+    if (!playing && !m.paused) m.pause();
   }
   /** Tâm zoom (px khung bản ra, vd 1080×1920): tâm khung đầu lúc zoom bắt đầu (faces-out), không có mặt thì (giữa, 40%). */
   zoomCenter(z) {

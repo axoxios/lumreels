@@ -34,6 +34,7 @@ export class Inspector {
     else if (mode === 'music') this.renderMusic();
     else if (mode === 'zoom') this.renderZoom();
     else if (mode === 'gfx') this.renderGfx();
+    else if (mode === 'broll') this.renderBroll();
     else if (mode === 'ai') this.renderAi();
     else if (mode === 'review') this.renderReview();
     else if (mode === 'video') this.renderVideo();
@@ -441,6 +442,51 @@ export class Inspector {
     });
     w.append(i);
     return w;
+  }
+
+  // ---- B-roll: cảnh phủ toàn khung, giữ tiếng gốc ----
+  renderBroll() {
+    const st = this.ctx.store; const sel = this.ctx.getSel(); const ro = !!st.view.readOnly;
+    this.setHead('broll', 'st.trBroll');
+    const kids = [];
+    const top = el('div', 'st-brtop');
+    const bFind = el('button', 'btn pri sm', null, { type: 'button' }); bFind.append(icon('mag'), tx('span', null, 'st.findBroll'));
+    const bLib = el('button', 'btn ghost sm', null, { type: 'button' }); bLib.append(icon('film'), tx('span', null, 'st.myLib'));
+    const bAdd = el('button', 'btn ghost sm', null, { type: 'button' }); bAdd.append(icon('plus'), tx('span', null, 'st.addBroll'));
+    bFind.disabled = ro; bAdd.disabled = ro;
+    bFind.addEventListener('click', () => this.ctx.findBroll());
+    bLib.addEventListener('click', () => this.ctx.openBrollLib());
+    bAdd.addEventListener('click', () => this.ctx.addBroll());
+    top.append(bFind, bLib, bAdd);
+    kids.push(top, tx('p', 'st-hint', 'st.brollWhat'));
+    const b = sel?.kind === 'broll' && (st.doc.broll || []).find((x) => x.u === sel.u);
+    if (b) {
+      const box = el('div', 'st-card st-brcard');
+      const row = el('div', 'st-brsel');
+      const th = el('div', 'st-brth');
+      if (b.thumb && /^\/(?!\/)/.test(b.thumb)) th.append(el('img', null, null, { src: b.thumb, alt: '' }));
+      const info = el('div', 'st-brinfo');
+      info.append(el('b', null, b.word ? t('st.brWord', { word: b.word }) : t('st.brNoWord')));
+      info.append(el('span', 'mono', `${fmtT(b.start)} – ${fmtT(b.end)} · ${(b.end - b.start).toFixed(1)} s`));
+      const src = b.source === 'mine' ? t('st.brMineFile', { file: b.file }) : t('br.credit', { who: b.credit?.author || '?', src: b.source === 'pexels' ? 'Pexels' : 'Pixabay' });
+      info.append(el('span', 'st-brsrc', src));
+      const page = b.credit?.page;
+      if (page && /^https:\/\/([a-z0-9-]+\.)*(pexels|pixabay)\.com\//i.test(page)) info.append(el('a', 'st-brlink', t('br.page', { src: b.source === 'pexels' ? 'Pexels' : 'Pixabay' }), { href: page, target: '_blank', rel: 'noopener noreferrer' }));
+      if (!b.url) info.append(tx('span', 'st-pill warn', 'st.brMissing'));
+      row.append(th, info);
+      box.append(row);
+      const acts = el('div', 'st-bracts');
+      const mk = (ic, key, cls, fn) => { const x = el('button', `btn sm ${cls}`, null, { type: 'button' }); x.append(icon(ic), tx('span', null, key)); x.disabled = ro; x.addEventListener('click', fn); return x; };
+      acts.append(
+        mk('rotate', 'st.brChange', 'ghost', () => this.ctx.changeBroll(b.u, 'free')),
+        mk('trash', 'st.brRemove', 'ghost danger', () => this.ctx.deleteSel()),
+        mk('film', 'st.brUseMine', 'ghost', () => this.ctx.changeBroll(b.u, 'mine')),
+      );
+      box.append(acts, tx('p', 'st-hint', 'st.brDragHint'));
+      kids.push(box);
+    } else if ((st.doc.broll || []).length) kids.push(tx('p', 'st-hint', 'st.brPick'));
+    kids.push(this.blockList((st.doc.broll || []).map((x) => ({ u: x.u, at: x.start, label: `${x.word ? `“${x.word}”` : x.file} · ${(x.end - x.start).toFixed(1)} s` })), 'broll', 'st.noBrollList'));
+    this.body.replaceChildren(...kids);
   }
 
   // ---- Sửa bằng lời (AI) ----

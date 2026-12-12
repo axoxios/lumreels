@@ -147,6 +147,43 @@ export function removeProviderKey(id) {
   return true;
 }
 
+// ---- khoá cảnh miễn phí (b-roll: Pexels, Pixabay — edit/broll-stock.mjs): cùng file, cùng cách siết quyền ----
+//   credentials.json: { brollKeys: { pexels: { key, origin: 'https://api.pexels.com', savedAt }, pixabay: {…} } }
+//   origin gắn lúc lưu: chỉ gửi khoá tới đúng origin đó (đổi địa chỉ API trong code thì khoá cũ không đi theo).
+export const BROLL_PROVIDERS = Object.freeze({ pexels: 'https://api.pexels.com', pixabay: 'https://pixabay.com' });
+/** Khoá cảnh miễn phí hợp lệ về hình thức: 10–200 ký tự chữ/số/gạch, không khoảng trắng. */
+export const brollKeyShapeOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{10,200}$/.test(k);
+/** { key, origin } của 1 nguồn cảnh, chỉ khi origin đã lưu khớp origin chính thức; không thì null. */
+export function readBrollKey(provider) {
+  if (!Object.hasOwn(BROLL_PROVIDERS, provider)) return null;
+  const all = readCred().brollKeys;
+  const e = all && typeof all === 'object' && Object.hasOwn(all, provider) ? all[provider] : null;
+  if (!e || !brollKeyShapeOk(e.key) || e.origin !== BROLL_PROVIDERS[provider]) return null;
+  return { key: e.key, origin: e.origin };
+}
+/** Nguồn nào đã có khoá + 4 ký tự cuối (không bao giờ trả khoá). */
+export function brollKeyHints() {
+  const out = {};
+  for (const p of Object.keys(BROLL_PROVIDERS)) { const k = readBrollKey(p); out[p] = k ? { saved: true, hint: keyHint(k.key) } : { saved: false, hint: null }; }
+  return out;
+}
+export function saveBrollKey(provider, key) {
+  if (!Object.hasOwn(BROLL_PROVIDERS, provider)) throw new Error('nguồn cảnh không hợp lệ');
+  const k = String(key || '').trim();
+  if (!brollKeyShapeOk(k)) throw Object.assign(new Error('Khoá không đúng dạng (10–200 ký tự chữ/số, không có dấu cách)'), { code: 'shape' });
+  const data = readCred({ forWrite: true });
+  data.brollKeys = { ...(data.brollKeys || {}), [provider]: { key: k, origin: BROLL_PROVIDERS[provider], savedAt: new Date().toISOString() } };
+  return { hint: keyHint(k), restricted: writeCred(data) };
+}
+export function removeBrollKey(provider) {
+  const data = readCred({ forWrite: true });
+  if (!data.brollKeys || !Object.hasOwn(data.brollKeys, provider)) return false;
+  delete data.brollKeys[provider];
+  if (!Object.keys(data.brollKeys).length) delete data.brollKeys;
+  writeCred(data);
+  return true;
+}
+
 /** Khoá đã lưu trong app, hoặc null. */
 export function readUserKey() {
   const k = readCred().anthropicApiKey;

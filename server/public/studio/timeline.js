@@ -5,10 +5,11 @@
 import { el, tx, icon, iconBtn, fmtT, fmtDb, plain, clamp, t, tokens, store as ls } from './util.js';
 
 const PAD = 14;
-const ROWS = ['video', 'cap', 'zoom', 'gfx', 'music'];
-const ICON = { video: 'film', cap: 'cap', zoom: 'zoom', gfx: 'gfx', music: 'music' };
-const LABEL = { video: 'st.trVideo', cap: 'st.trCap', zoom: 'st.trZoom', gfx: 'st.trGfx', music: 'st.trMusic' };
-const LIMIT = { cap: [0.15, 30], zoom: [0.2, 8], gfx: [1.5, 14] };
+const ROWS = ['video', 'broll', 'cap', 'zoom', 'gfx', 'music'];
+const ICON = { video: 'film', broll: 'broll', cap: 'cap', zoom: 'zoom', gfx: 'gfx', music: 'music' };
+const LABEL = { video: 'st.trVideo', broll: 'st.trBroll', cap: 'st.trCap', zoom: 'st.trZoom', gfx: 'st.trGfx', music: 'st.trMusic' };
+const LIMIT = { cap: [0.15, 30], zoom: [0.2, 8], gfx: [1.5, 14], broll: [0.5, 10] };
+const BLOCKS = ['broll', 'cap', 'zoom', 'gfx'];
 const SNAP_PX = 8;
 const PPS_MIN = 12; const PPS_MAX = 400;
 
@@ -24,6 +25,9 @@ export class Timeline {
     this.bMerge = iconBtn('merge', 'st.mergeNext', 'mini');
     this.bDel = iconBtn('trash', 'st.delSel', 'mini');
     this.bAddZ = iconBtn('plus', 'st.addZoom', 'mini');
+    // b-roll: nút có chữ (không chỉ icon) — chèn cảnh ở đầu phát
+    // màn hẹp: chỉ còn biểu tượng (CSS ẩn chữ) — tên đọc được nhờ aria-label + title
+    this.bAddB = el('button', 'btn ghost sm tl-addb', null, { type: 'button', 'aria-label': t('st.addBroll'), title: t('st.addBroll'), 'data-i18n-aria': 'st.addBroll', 'data-i18n-title': 'st.addBroll' }); this.bAddB.append(icon('broll'), tx('span', null, 'st.addBroll'));
     const sep = el('span', 'sep');
     const zm = el('div', 'tl-zoomer');
     this.bOutZ = iconBtn('minus', 'st.zoomOut', 'mini');
@@ -33,7 +37,7 @@ export class Timeline {
     this.bFit = iconBtn('fit', 'st.fitAll', 'mini');
     zm.append(icon('mag'), this.bOutZ, this.range, this.bInZ, this.bFit);
     this.hint = el('span', 'tl-hint');
-    bar.append(this.bSplit, this.bMerge, this.bDel, sep, this.bAddZ, this.hint, zm);
+    bar.append(this.bSplit, this.bMerge, this.bDel, sep, this.bAddZ, this.bAddB, this.hint, zm);
     // ---- nhãn track + vùng cuộn ----
     const main = el('div', 'tl-main');
     this.labs = el('div', 'tl-labs');
@@ -61,7 +65,7 @@ export class Timeline {
     this.sc.append(this.inner);
     main.append(this.labs, this.sc);
     this.root.append(bar, main);
-    this.els = { cap: new Map(), zoom: new Map(), gfx: new Map() };
+    this.els = { broll: new Map(), cap: new Map(), zoom: new Map(), gfx: new Map() };
     this.strip = null; this.wave = null; this.drawQ = 0;
     this.bind();
     this.setPps(60, true);
@@ -127,6 +131,7 @@ export class Timeline {
   items(kind) {
     const d = this.ctx.store.doc; if (!d) return [];
     if (kind === 'cap') return d.lines.map((l) => ({ u: l.u, a: l.start, b: l.end, label: plain(l.text), ref: l }));
+    if (kind === 'broll') return (d.broll || []).map((b) => ({ u: b.u, a: b.start, b: b.end, label: b.word ? `“${b.word}”` : b.file, ref: b }));
     if (kind === 'zoom') return d.zooms.map((z) => ({ u: z.u, a: z.at, b: z.at + z.dur, label: `${t(z.kind === 'punch' ? 'st.punchS' : 'st.pushS')} ${z.scale.toFixed(2)}×`, ref: z }));
     return d.gfx.map((g) => ({ u: g.u, a: g.at, b: g.until, label: `${t('gfx.' + g.type)}${g.data?.title || g.data?.text || g.data?.label ? ' · ' + (g.data.title || g.data.text || g.data.label) : ''}`, ref: g }));
   }
@@ -134,7 +139,7 @@ export class Timeline {
     const sel = this.ctx.getSel?.();
     const ro = !!this.ctx.store.view?.readOnly;
     const errs = this.ctx.store.doc ? this.ctx.store.lineErrors() : new Map();
-    for (const kind of ['cap', 'zoom', 'gfx']) {
+    for (const kind of BLOCKS) {
       const map = this.els[kind]; const seen = new Set();
       for (const it of this.items(kind)) {
         seen.add(it.u);
@@ -145,13 +150,17 @@ export class Timeline {
           map.set(it.u, b); this.rows[kind].append(b);
         }
         this.place(b, it.a, it.b);
-        const lab = b.firstChild; if (lab.textContent !== it.label) lab.textContent = it.label;
-        b.title = `${it.label} · ${fmtT(it.a)}–${fmtT(it.b)}`;
+        const lab = b.querySelector(':scope > span.t'); if (lab && lab.textContent !== it.label) lab.textContent = it.label; // không dùng firstChild: brollThumb chèn <img> lên đầu
+        b.title = kind === 'broll' ? brollTip(it.ref, it.a, it.b) : `${it.label} · ${fmtT(it.a)}–${fmtT(it.b)}`;
+        if (kind === 'broll') brollThumb(b, it.ref);
         b.className = `blk ${kind}` + (sel?.kind === kind && sel.u === it.u ? ' on' : '') + (kind === 'cap' && this.ctx.flagged?.(it.u) ? ' w' : '')
           + (kind === 'cap' && errs.has(it.u) ? ' bad' : '') + (ro ? ' ro' : '');
       }
       for (const [u, b] of map) if (!seen.has(u)) { b.remove(); map.delete(u); }
     }
+    const nb = (this.ctx.store.doc?.broll || []).length;
+    this.rows.broll.classList.toggle('empty', !nb);
+    this.rows.broll.dataset.empty = nb ? '' : t('st.noBroll');
     this.paintVideoMarks();
     // nhạc: 1 khối suốt video
     const m = this.ctx.store.doc?.music;
@@ -266,6 +275,7 @@ export class Timeline {
     this.bMerge.addEventListener('click', () => this.ctx.mergeSel?.());
     this.bDel.addEventListener('click', () => this.ctx.deleteSel?.());
     this.bAddZ.addEventListener('click', () => this.ctx.onZoomAdd?.());
+    this.bAddB.addEventListener('click', () => this.ctx.addBroll?.());
     // thước + đầu phát: bấm để tua, kéo để rê
     const scrub = (e) => {
       e.preventDefault();
@@ -414,7 +424,7 @@ export class Timeline {
     a = Math.round(a * 100) / 100; z = Math.round(z * 100) / 100;
     // ghi tạm vào doc (store.begin đã chụp bản trước)
     const r = st.ref;
-    if (st.kind === 'cap') { r.start = a; r.end = z; } else if (st.kind === 'zoom') { r.at = a; r.dur = Math.round((z - a) * 100) / 100; } else { r.at = a; r.until = z; }
+    if (st.kind === 'cap' || st.kind === 'broll') { r.start = a; r.end = z; } else if (st.kind === 'zoom') { r.at = a; r.dur = Math.round((z - a) * 100) / 100; } else { r.at = a; r.until = z; }
     this.place(st.b, a, z);
     this.guide.hidden = snapAt == null || (Math.abs(snapAt - a) > 1e-3 && Math.abs(snapAt - z) > 1e-3);
     if (!this.guide.hidden) this.guide.style.transform = `translateX(${this.x(snapAt).toFixed(1)}px)`;
@@ -448,4 +458,18 @@ export class Timeline {
     const x = this.x(tt); const v0 = this.sc.scrollLeft; const w = this.sc.clientWidth;
     if (x < v0 + 40 || x > v0 + w - 40) this.sc.scrollLeft = Math.max(0, x - w / 3);
   }
+}
+
+/** Chú thích khi rê chuột khối b-roll: chữ nó gắn + nguồn + giờ. */
+function brollTip(b, a, z) {
+  const src = b.source === 'mine' ? t('st.brMine') : b.source === 'pexels' ? 'Pexels' : 'Pixabay';
+  return `${b.word ? `“${b.word}” · ` : ''}${src} · ${fmtT(a)}–${fmtT(z)}`;
+}
+/** Ảnh nhỏ trong khối b-roll (đổi cảnh → đổi ảnh). */
+function brollThumb(blk, b) {
+  const want = b.thumb && /^\/(?!\/)/.test(b.thumb) ? b.thumb : '';
+  let img = blk.querySelector('img.th');
+  if (!want) { img?.remove(); return; }
+  if (!img) { img = el('img', 'th', null, { alt: '', draggable: 'false', decoding: 'async' }); blk.prepend(img); }
+  if (img.getAttribute('src') !== want) img.setAttribute('src', want);
 }

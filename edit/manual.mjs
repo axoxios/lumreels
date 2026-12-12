@@ -12,6 +12,7 @@ import { outputDuration, timelineOf, toOutputNearest, inKeep, hookDur, validateE
 import { RATIO_IDS, dimsOf } from '../engine/ratio.mjs';
 import { outputToSource, layoutGraphics, MIN_GRAPHIC } from './graphics.mjs';
 import { applyExtraCuts, outputCutToSource } from './planner.mjs';
+import { resolveBrollFile, creditOf, fitBroll, MANUAL_LEN, LIB_NAME_RE, STOCK_NAME_RE } from './broll.mjs';
 
 export const LOOK_IDS = Object.keys(LOOKS);
 export const MAX_LINES = 600;
@@ -67,6 +68,13 @@ export const ManualSchema = z.object({
     add: z.array(z.object(ZOOM).strict()).max(50).optional(),
     set: z.array(z.object({ n: z.number().int().min(0).max(999), ...partialOf(ZOOM) }).strict()).max(200).optional(),
   }).strict().optional(),
+  // b-roll (Studio): danh sách đầy đủ sau khi sửa, mốc GIÂY BẢN RA; file = tên trong kho (mine) hoặc trong edits/<id>/broll/
+  broll: z.object({
+    set: z.array(z.object({
+      start: sec, end: sec, source: z.enum(['mine', 'pexels', 'pixabay']),
+      file: z.string().regex(new RegExp(`${LIB_NAME_RE.source}|${STOCK_NAME_RE.source}`)), word: z.string().trim().max(80).optional(),
+    }).strict()).max(60),
+  }).strict().optional(),
   graphics: z.object({
     remove: z.array(z.string().min(1).max(80)).max(100).optional(),
     // start/end: giây bản ra; data: chỉ các ô chữ/số đã có của đồ hoạ đó (kiểu phải khớp)
@@ -74,10 +82,26 @@ export const ManualSchema = z.object({
   }).strict().optional(),
 }).strict();
 
+/** Lỗi zod ở phần b-roll → câu thường (người dùng thấy trong Studio). */
+export function brollIssue(i) {
+  const n = Number.isInteger(i.path[2]) ? `B-roll thứ ${i.path[2] + 1}` : 'B-roll';
+  const f = i.path[3];
+  if (i.path[1] === 'set' && i.path.length === 2) return i.code === 'too_big' ? 'Nhiều b-roll quá (tối đa 60 cảnh).' : 'Danh sách b-roll không đọc được, tải lại trang rồi thử lại.';
+  if (f === 'file') return `${n}: tên file cảnh không hợp lệ. Chọn lại cảnh trong kho hoặc tìm cảnh khác.`;
+  if (f === 'start' || f === 'end') return `${n}: mốc thời gian không hợp lệ.`;
+  if (f === 'source') return `${n}: nguồn cảnh phải là cảnh của tôi, Pexels hoặc Pixabay.`;
+  if (f === 'word') return `${n}: chữ gắn với cảnh dài quá (tối đa 80 ký tự).`;
+  return `${n}: dữ liệu không hợp lệ, tải lại trang rồi thử lại.`;
+}
+
 /** Kiểm bản vá: lỗi schema → throw 400 kèm đường dẫn trường. Rỗng → 400. */
 export function parseManual(body) {
   const r = ManualSchema.safeParse(body);
-  if (!r.success) throw httpErr(400, 'chỉnh tay không hợp lệ: ' + r.error.issues.slice(0, 5).map((i) => `${i.path.join('.') || '(gốc)'}: ${i.message}`).join('; '));
+  if (!r.success) {
+    const br = r.error.issues.filter((i) => i.path[0] === 'broll');
+    if (br.length) throw httpErr(400, brollIssue(br[0]));
+    throw httpErr(400, 'chỉnh tay không hợp lệ: ' + r.error.issues.slice(0, 5).map((i) => `${i.path.join('.') || '(gốc)'}: ${i.message}`).join('; '));
+  }
   const p = r.data;
   if (!Object.keys(p).length || Object.values(p).every((v) => v && typeof v === 'object' && !Object.keys(v).length)) throw httpErr(400, 'chỉnh tay rỗng: không có gì để đổi');
   return p;
@@ -383,6 +407,31 @@ export function previewGraphics(edl, body, { accent, graphicsScene }) {
   return { css: sc.css, html: sc.html, data: sc.data, ids: list.map((g) => g.id) };
 }
 
+// ---- b-roll (Studio: kéo/đổi/bỏ/thêm; mốc giây bản ra) --------------------------------------------------------------------
+const brKey = (list) => JSON.stringify(list.map((b) => [r2(b.start), r2(b.end), b.file, b.source]));
+/** Thay danh sách b-roll: giải tên file (kho / edits/<id>/broll), đổi giây bản ra → nguồn, kiểm độ dài + không đè. */
+function applyBroll(edl, list, { dur, dir, man, summary }) {
+  const tl = timelineOf(edl);
+  const items = [...list].sort((a, b) => a.start - b.start);
+  let last = -1;
+  const next = items.map((b, n) => {
+    const a = r2(b.start); const z = r2(Math.min(b.end, dur));
+    if (a >= dur - 0.1) throw httpErr(400, `b-roll ${n + 1} bắt đầu ở ${a} s, sau cuối video (${dur.toFixed(2)} s)`);
+    if (z - a < MANUAL_LEN[0] - 1e-6 || z - a > MANUAL_LEN[1] + 1e-6) throw httpErr(400, `b-roll ${n + 1} dài ${(z - a).toFixed(2)} s (cần ${MANUAL_LEN[0]}–${MANUAL_LEN[1]} s)`);
+    if (a < last - 1e-3) throw httpErr(400, `b-roll ${n + 1} ở ${a} s đè cảnh trước`);
+    last = z;
+    const file = resolveBrollFile(dir, b.source, b.file);
+    const old = (edl.broll || []).find((x) => x.file === file);
+    return { start: +outputToSource(tl, a).toFixed(3), end: +outputToSource(tl, z).toFixed(3), file, source: b.source,
+      word: String(b.word ?? old?.word ?? '').slice(0, 80), credit: b.source === 'mine' ? null : creditOf(file) };
+  });
+  const before = (edl.broll || []).map((b) => { const a = toOutputNearest(tl, b.start); return { ...b, start: a, end: Math.max(a, toOutputNearest(tl, b.end)) }; });
+  const after = next.map((b) => { const a = toOutputNearest(tl, b.start); return { ...b, start: a, end: Math.max(a, toOutputNearest(tl, b.end)) }; });
+  if (brKey(before) === brKey(after)) return;
+  edl.broll = next; man.broll = next;
+  summary.push(`b-roll: ${before.length} → ${next.length} cảnh`);
+}
+
 // ---- cắt bỏ đoạn trên track video (giây bản ra) -----------------------------------------------------------------------
 /**
  * Trừ các khoảng bản ra khỏi EDL: keep (giây nguồn, không bám chữ — người dùng chọn đúng chỗ), dòng phụ đề chỉnh tay dời
@@ -426,6 +475,10 @@ function applyCuts(edl, list, { man, redo, summary, warnings }) {
     man.graphicsRemoved = [...new Set([...(man.graphicsRemoved || []), ...gone.map((g) => g.id)])];
   }
   if (edl.quote && (!inK(edl.quote.start) || !inK(edl.quote.end))) edl.quote = null;
+  const brBefore = (edl.broll || []).length;
+  edl.broll = (edl.broll || []).filter((b) => inK(b.start));
+  if (man.broll) man.broll = man.broll.filter((b) => inK(b.start));
+  if (brBefore > edl.broll.length) warnings.push(`${brBefore - edl.broll.length} b-roll nằm trong chỗ cắt, bỏ`);
   const lostZ = before.zooms - edl.zooms.length;
   if (lostZ) warnings.push(`${lostZ} zoom nằm trong chỗ cắt, bỏ`);
   if (gone.length) warnings.push(`${gone.length} đồ hoạ nằm trong chỗ cắt, bỏ (${gone.map((g) => g.type).join(', ')})`);
@@ -562,6 +615,7 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     edl.audio.sfxOff = !patch.sfx.on; man.sfxOff = !patch.sfx.on; redo.mix = true;
     summary.push(patch.sfx.on ? 'bật tiếng động' : 'tắt tiếng động');
   }
+  if (patch.broll) applyBroll(edl, patch.broll.set, { dur, dir, man, summary });
   let extraCuts = null;
   if (patch.cuts?.remove?.length) extraCuts = applyCuts(edl, patch.cuts.remove, { man, redo, summary, warnings });
   if (!summary.length) throw httpErr(400, 'không có gì khác bản hiện tại');
@@ -602,6 +656,7 @@ export function applyManual(edl, man) {
     if (man.music.fadeOut != null) edl.music.fadeOut = man.music.fadeOut;
     if (man.music.start != null) edl.music.start = man.music.start;
   }
+  if (Array.isArray(man.broll)) { const fb = fitBroll(edl, man.broll); edl.broll = fb.list; warnings.push(...fb.warnings); }
   if (man.voiceGainDb) edl.audio.voiceGainDb = man.voiceGainDb;
   if (man.sfxOff) edl.audio.sfxOff = true;
   return warnings;

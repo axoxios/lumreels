@@ -349,8 +349,9 @@ server.registerTool('edit_video', {
     draft: z.boolean().optional().describe('true: phụ đề nháp PIL (nhanh hơn ~1 phút)'),
     target: z.number().int().min(15).max(180).optional().describe('clip dài (5–20 phút): số giây short muốn ra (vd 45); LLM chọn các đoạn hay nhất có hook và kết, rồi mới cắt ngập ngừng'),
     ratio: z.enum(['9:16', '16:9', '4:3', '3:4']).optional().describe('tỉ lệ khung bản ra: 9:16 = 1080×1920 (mặc định), 16:9 = 1920×1080, 4:3 = 1440×1080, 3:4 = 1080×1440. Reframe theo mặt; clip đã đúng khung thì không cắt.'),
+    broll: z.enum(['off', 'mine', 'free']).optional().describe('b-roll (cảnh phủ toàn khung, giữ tiếng gốc): off (mặc định) · mine = chỉ cảnh trong kho của tôi (xem list_broll_library) · free = của tôi + cảnh miễn phí Pexels/Pixabay cho chỗ trống (cần khoá đã lưu trong app)'),
   },
-}, async ({ path: video, style, music, notes, names, draft, target, ratio }) => {
+}, async ({ path: video, style, music, notes, names, draft, target, ratio, broll }) => {
   try {
     const ready = editReady();
     if (!ready.ready) return fail(ready.note);
@@ -363,11 +364,54 @@ server.registerTool('edit_video', {
         musicFile = f;
       } else musicFile = music;
     }
-    const job = await createEdit({ video, style, ratio, music: musicFile, content: notes, names, draft, target });
+    const job = await createEdit({ video, style, ratio, music: musicFile, content: notes, names, draft, target, broll });
     const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-run', job.id], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
     p.unref();
     return { content: [json({ ...editSummary(job.id), note: 'Đang dựng ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };
   } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('list_broll_library', {
+  title: 'Kho cảnh của tôi (b-roll)',
+  description: 'Liệt kê cảnh trong kho b-roll của người dùng (tên, loại, độ dài, nhãn). Nhãn khớp lời nói thì edit_video với broll "mine" chèn cảnh đó. Thêm file: add_broll.',
+  inputSchema: {},
+}, async () => {
+  try { const B = await import('../edit/broll.mjs'); return { content: [json({ folder: B.libDir(), items: B.listLib().map(({ url, thumb, ...x }) => x) })] }; } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('add_broll', {
+  title: 'Thêm cảnh vào kho b-roll',
+  description: 'Thêm 1 cảnh vào kho cảnh của tôi. Cách 1 — path: chép file video/ảnh trên máy (file gốc giữ nguyên). Cách 2 — url (+ from/to, mặc định 0:00–0:10, tối đa 60 s): tải ĐÚNG đoạn đó của 1 video YouTube người dùng đưa link (chỉ video người dùng có quyền dùng), ghi kèm nguồn. Kiểm bằng ffprobe, tạo ảnh nhỏ, gợi ý nhãn từ tên. tags: nhãn đặt thay cho gợi ý.',
+  inputSchema: {
+    path: z.string().min(1).optional().describe('đường dẫn file video (mp4/mov/mkv/webm) hoặc ảnh (jpg/png/webp)'),
+    url: z.string().min(1).max(500).optional().describe('link video YouTube (youtube.com/watch?v=… hoặc youtu.be/…)'),
+    from: z.string().max(12).optional().describe('mốc bắt đầu, vd "0:10"'),
+    to: z.string().max(12).optional().describe('mốc kết thúc, vd "0:20" (đoạn ≤ 60 s)'),
+    tags: z.array(z.string().min(1).max(40)).max(20).optional().describe('nhãn, vd ["cà phê", "quán"]'),
+  },
+}, async ({ path: file, url, from, to, tags }) => {
+  const B = await import('../edit/broll.mjs');
+  if (!!file === !!url) return fail('Cần đúng 1 trong 2: path (file trên máy) hoặc url (link YouTube).');
+  if (url) {
+    try {
+      const Y = await import('../edit/broll-yt.mjs');
+      const j0 = Y.startYtJob({ url, from: from ?? '0:00', to: to ?? '0:10' });
+      let j = j0;
+      while (!['done', 'error', 'cancelled'].includes(j.state)) { await new Promise((r) => setTimeout(r, 700)); j = Y.ytJob(j0.id); }
+      if (j.state !== 'done') return fail(j.error || j.state);
+      const it = j.item; if (tags?.length) it.tags = B.setTags(it.name, tags);
+      const { url: _u, thumb, ...x } = it;
+      return { content: [json(x)] };
+    } catch (e) { return fail(e.message); }
+  }
+  const inc = path.join(B.libDir(), '.incoming'); const tmp = path.join(inc, `mcp-${process.pid}-${Date.now()}.part`);
+  try {
+    fs.mkdirSync(inc, { recursive: true }); fs.copyFileSync(file, tmp);
+    const it = await B.addToLib(tmp, path.basename(file));
+    if (tags?.length) it.tags = B.setTags(it.name, tags);
+    const { url, thumb, ...x } = it;
+    return { content: [json(x)] };
+  } catch (e) { return fail(e.message); } finally { fs.rmSync(tmp, { force: true }); }
 });
 
 server.registerTool('revise_edit', {

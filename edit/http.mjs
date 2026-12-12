@@ -6,7 +6,8 @@
 //   GET    /api/edits                 → danh sách
 //   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, ratio?, musicStyle?, content?, names?, draft?, target?)
 //                                        hoặc JSON {path, style, ratio?, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?, target?}
-//                                        ratio: 9:16 (mặc định) · 16:9 · 4:3 · 3:4
+//                                        ratio: 9:16 (mặc định) · 16:9 · 4:3 · 3:4 · broll: off (mặc định) | mine | free
+//   b-roll (kho cảnh, tìm cảnh miễn phí, tải về edits/<id>/broll/): edit/broll-http.mjs
 //   GET    /api/edits/:id             → trạng thái, tiến độ, log, chữ LLM đã sửa, các lần sửa
 //   POST   /api/edits/from-reel      → {job}: Sửa tiếp trong Studio 1 reel đã dựng (giữ nguyên, tách track giọng/nhạc nếu còn)
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
@@ -225,7 +226,7 @@ window.gfxRender = gfxRender;
           id, video: files.video.path, sourceName: files.video.filename, style: fields.style, ratio: fields.ratio, music,
           musicName: files.music?.filename || (fields.musicStyle && fields.musicStyle !== 'none' ? `nhạc tổng hợp ${fields.musicStyle}` : null),
           content: fields.content, names: fields.names, draft: fields.draft === '1' || fields.draft === 'true', target: fields.target,
-          noMusic: fields.musicStyle === 'none' && !files.music?.size,
+          noMusic: fields.musicStyle === 'none' && !files.music?.size, broll: fields.broll,
         });
         runEditJob(job.id).catch((e) => console.error('[edit]', job.id, e.message));
         send(res, 202, editView(job.id));
@@ -246,7 +247,7 @@ window.gfxRender = gfxRender;
       let music = null; let musicName = null;
       if (body.music && MUSIC_STYLES.includes(body.music)) { fs.mkdirSync(editDir(id), { recursive: true }); music = synthMusicFile(id, body.music); musicName = `nhạc tổng hợp ${body.music}`; }
       else if (body.music && body.music !== 'none') music = body.music;
-      const job = await createEdit({ id, video: body.path, style: body.style, ratio: body.ratio, music, musicName, content: body.content ?? body.notes, names: body.names, draft: !!body.draft, llm: body.llm, target: body.target });
+      const job = await createEdit({ id, video: body.path, style: body.style, ratio: body.ratio, music, musicName, content: body.content ?? body.notes, names: body.names, draft: !!body.draft, llm: body.llm, target: body.target, broll: body.broll });
       runEditJob(job.id).catch((e) => console.error('[edit]', job.id, e.message));
       send(res, 202, editView(job.id));
     } catch (e) {
