@@ -4,6 +4,7 @@
 // Chữ từ server / gói (tên cách dựng, tên file) chỉ vào DOM qua textContent (luật P2, L9).
 import { $, $$, el, t, I, fmtMB, fmtDur, safeUrl, store as ls } from './util.js';
 import { styleCard, markCards, wireDemoHover, openStyleDetail, styleName, styleSummary } from './style-lib.js';
+import { openLibrary, openKeys } from './broll-ui.js';
 
 const S = { opts: null, style: null, video: null, videoDur: null, music: null, musicSel: 'style', names: [], target: null, step: 1, uploading: false, list: null, noServer: false, job: null, timer: null };
 const styleById = (id) => (S.opts?.styles || []).find((s) => s.id === id);
@@ -58,7 +59,35 @@ async function init() {
   S.style = ls.get('lumreels.cr.style') || o.styles[0]?.id || null;
   if (!styleById(S.style)) S.style = o.styles[0]?.id || null;
   renderStyles(); renderMusic(); renderNames(); renderLen(); renderRatio(); renderClip(); setStep(1); loadList();
+  renderBroll(); loadBroll();
 }
+
+// ---- b-roll: Tắt · Chỉ cảnh của tôi · Của tôi + cảnh miễn phí (mặc định: có cảnh trong kho → Chỉ cảnh của tôi) ----
+const BR_MODES = [['off', 'cr.brOff'], ['mine', 'cr.brMine'], ['free', 'cr.brFree']];
+async function loadBroll() {
+  try { S.br = await fetch('/api/broll/lib', { cache: 'no-store' }).then((r) => r.json()); } catch { S.br = null; }
+  if (!S.brTouched) S.broll = S.br?.items?.length ? 'mine' : 'off';
+  renderBroll();
+}
+function renderBroll() {
+  const box = $('#crBroll'); if (!box) return;
+  const mode = S.broll || 'off';
+  box.replaceChildren(...BR_MODES.map(([v, key]) => el('button', 'chip' + (mode === v ? ' on' : ''), t(key), { type: 'button', role: 'radio', 'aria-checked': String(mode === v), 'data-v': v })));
+  const n = S.br?.items?.length || 0; const keys = (S.br?.providers || []).length;
+  $('#crBrollLibT').textContent = n ? t('cr.brollLibN', { n }) : t('cr.brollLib');
+  let hint = t('cr.brHint.' + mode);
+  if (mode === 'mine' && !n) hint = t('cr.brMineEmpty');
+  if (mode === 'free' && !keys) hint = t('cr.brFreeNoKey');
+  $('#crBrollHint').textContent = hint;
+  $('#crBrollHint').classList.toggle('warn', (mode === 'mine' && !n) || (mode === 'free' && !keys));
+  $('#crBrollKey').hidden = !(mode === 'free' && !keys);
+}
+$('#crBroll')?.addEventListener('click', (e) => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  S.broll = b.dataset.v; S.brTouched = true; renderBroll();
+});
+$('#crBrollLib')?.addEventListener('click', () => openLibrary({ onChange: (lib) => { S.br = lib; if (!S.brTouched) S.broll = lib.items.length ? 'mine' : 'off'; renderBroll(); } }));
+$('#crBrollKey')?.addEventListener('click', () => openKeys({ onSaved: () => loadBroll() }));
 
 // ---- bước ----
 function setStep(n) {
@@ -297,6 +326,7 @@ $('#edGo').addEventListener('click', () => {
   fd.append('names', S.names.join(', '));
   fd.append('draft', $('#edDraft').checked ? '1' : '0');
   if (S.target != null) fd.append('target', String(S.target));
+  fd.append('broll', S.broll || 'off');
   if (S.musicSel === 'none') fd.append('musicStyle', 'none');
   else if (S.musicSel !== 'style' && S.musicSel !== 'file') fd.append('musicStyle', S.musicSel);
   if (S.musicSel === 'file' && S.music) fd.append('music', S.music, S.music.name);
@@ -445,7 +475,7 @@ window.addEventListener('lumreels:lang', () => {
   if (S.noServer) $('#edSetupText').textContent = t('ed.noServer');
   else if (S.opts && !S.opts.ready) $('#edSetupText').textContent = t('ed.setupText');
   if (lastInstall) paintInstall(lastInstall);
-  if (S.opts) { const had = document.activeElement?.closest?.('#edStyles'); renderStyles(); renderMusic(); renderNames(); renderLen(); renderRatio(); if (had) $('#edStyles .sty[aria-checked="true"]')?.focus(); }
+  if (S.opts) { const had = document.activeElement?.closest?.('#edStyles'); renderStyles(); renderMusic(); renderNames(); renderLen(); renderRatio(); renderBroll(); if (had) $('#edStyles .sty[aria-checked="true"]')?.focus(); }
   renderClip(); refreshFoot();
   if (S.list) renderList();
   if (S.job && S.step === 3) paintBuild(S.job);

@@ -134,6 +134,17 @@ export const EdlSchema = z.object({
   quote: z.object({
     start: sec, end: sec, dimTo: z.number().min(0.1).max(1), blurPx: z.number().min(0).max(30), dimIn: z.number().min(0.1).max(3),
   }).strict().nullable().default(null).describe('câu trích dẫn to giữa khung (giây nguồn); video tối + mờ trong lúc đó'),
+  broll: z.array(z.object({
+    start: sec.describe('giây nguồn lúc cảnh bắt đầu (chữ nó gắn vào)'), end: sec.describe('giây nguồn lúc cảnh hết (qua vết cắt thì tính theo bản ra)'),
+    file: z.string().min(1).describe('đường dẫn tuyệt đối: trong kho cảnh của tôi hoặc edits/<id>/broll/'),
+    source: z.enum(['mine', 'pexels', 'pixabay']),
+    word: z.string().max(80).default('').describe('chữ/cụm lời nói cảnh minh hoạ'),
+    credit: z.object({
+      id: z.string().max(40), author: z.string().max(120).nullable(), authorUrl: z.string().max(300).nullable(),
+      page: z.string().max(300).nullable(), license: z.string().max(120).nullable(),
+    }).strict().nullable().default(null).describe('nguồn / tác giả / link / giấy phép (cảnh miễn phí)'),
+  }).strict()).max(60).default([])
+    .describe('b-roll: cảnh phủ toàn khung trên hình người nói, GIỮ tiếng gốc; phụ đề + đồ hoạ vẫn nằm trên'),
   audio: z.object({
     crossfadeMs: z.number().min(5).max(80), keepSourceAudio: z.literal(true),
     voiceGainDb: z.number().min(-12).max(12).default(0).describe('nâng/hạ giọng gốc so với nhạc (cả bản vẫn chuẩn về −14 LUFS)'),
@@ -244,6 +255,16 @@ function validateIn(input, { sfxNames, checkFiles = true } = {}) {
     if (!inKeep(tl, s.at)) add('sfx-cut', `sfx.${i}`, `tiếng "${s.name}" ở ${s.at} s rơi vào đoạn bị bỏ`);
   });
   for (const g of graphicsErrors(e)) errors.push(g);
+  let lastB = -1;
+  e.broll.forEach((b, i) => {
+    if (b.end <= b.start) { add('broll-time', `broll.${i}`, `b-roll "${b.word}" kết thúc trước khi bắt đầu`); return; }
+    if (!inKeep(tl, b.start)) { add('broll-cut', `broll.${i}`, `b-roll "${b.word}" ở ${b.start} s rơi vào đoạn bị bỏ`); return; }
+    const a = toOutputNearest(tl, b.start); const z = toOutputNearest(tl, b.end);
+    if (z - a < 0.3 - 1e-6 || z - a > 12 + 1e-6) add('broll-len', `broll.${i}`, `b-roll "${b.word}" dài ${(z - a).toFixed(2)} s (cần 0,3–12 s)`);
+    if (a < lastB - 1e-3) add('broll-overlap', `broll.${i}`, `b-roll ở ${a.toFixed(2)} s đè cảnh trước`);
+    lastB = Math.max(lastB, z);
+    if (checkFiles && !fs.existsSync(b.file)) add('file', `broll.${i}.file`, `không thấy cảnh ${b.file}`);
+  });
   if (checkFiles) {
     if (!fs.existsSync(e.proxy.file)) add('file', 'proxy.file', `không thấy proxy ${e.proxy.file}`);
     if (e.music && !fs.existsSync(e.music.file)) add('file', 'music.file', `không thấy file nhạc ${e.music.file}`);

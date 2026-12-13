@@ -18,6 +18,7 @@ import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { synthVoice } from '../engine/audio/voice.mjs';
 import { handleEditRoute, initEdits } from '../edit/http.mjs';
 import { handleLongRoute, initLongs } from '../edit/long-http.mjs';
+import { handleBrollRoute } from '../edit/broll-http.mjs';
 import { handleVoiceRoute, initVoices } from './voices-http.mjs';
 import { handlePackRoute } from '../packs/http.mjs';
 import { listTemplates, resolveTemplate, parsePackRef, BUILTIN_TEMPLATE_RE } from '../packs/registry.mjs';
@@ -59,14 +60,16 @@ const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public')
 const DEFAULT_MODE = process.env.VIDEOAI_MODE || 'auto';
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 // L9: trang chỉ chạy script của chính app (file ngoài, index.html không có script nội tuyến); chữ của gói không thành code được.
-const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// frame-src: 'self' (khung xem trước đồ hoạ) + đúng 1 nguồn ngoài — trình phát youtube-nocookie trong "Tìm trên YouTube" của Kho cảnh
+// (điều khiển bằng postMessage, không nạp script iframe_api: script-src vẫn chỉ 'self').
+const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 const FRAME_CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'none'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8',
+  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8',
 };
 
 // ---- hàng đợi: mỗi lúc chỉ 1 job chạy (render nặng) ----
@@ -256,6 +259,8 @@ const server = http.createServer(async (req, res) => {
     if (handleLogRoute(req, res, p, url, { send, originOk: (r) => originOk(r, ALLOWED_HOSTS), jobsDir: JOBS, editsDir: EDITS, readJob, readEdit: readEditJob })) return;
     // ---- Gói mẫu .lumpack (packs/http.mjs) ----
     if (await handlePackRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
+    // ---- B-roll: kho cảnh của tôi + cảnh miễn phí (edit/broll-http.mjs) — trước edit/http.mjs (có /edits/<id>/broll/…) ----
+    if (await handleBrollRoute(req, res, p, url, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Edit video của bạn (edit/http.mjs) ----
     if (await handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Cắt clip dài thành reels (edit/long-http.mjs) ----

@@ -19,8 +19,11 @@ function toDoc(v) {
     voice: { gainDb: v.voice.gainDb }, sfx: { on: !!v.sfx.on },
     zooms: v.zooms.map((z) => ({ u: nid('z'), n: z.n, at: z.at, dur: z.dur, scale: z.scale, kind: z.kind })),
     gfx: v.graphics.map((g) => ({ u: 'g:' + g.id, id: g.id, type: g.type, at: g.at, until: g.until, data: JSON.parse(JSON.stringify(g.data || {})), box: g.box, estimate: !!g.estimate })),
+    // b-roll: cảnh phủ toàn khung (giây bản ra); file = tên trong kho (mine) hoặc edits/<id>/broll/ (pexels/pixabay)
+    broll: (v.broll || []).map((b) => ({ u: nid('b'), start: b.start, end: b.end, source: b.source, file: b.file, word: b.word || '', credit: b.credit || null, url: b.url || null, thumb: b.thumb || null, kind: b.kind || 'video' })),
   };
 }
+const brKey = (list) => JSON.stringify((list || []).map((b) => [Math.round(b.start * 100), Math.round(b.end * 100), b.source, b.file, b.word || '']));
 const snap = (d) => JSON.stringify(d);
 const eqT = (a, b) => Math.abs(a - b) < 0.005;
 
@@ -43,6 +46,7 @@ export class Store {
           // giữ uid gốc của dòng/zoom bản gốc (để so) — doc lưu đủ trường
           this.orig = saved.orig || this.orig; this.doc = saved.doc; this.undo = saved.undo || []; this.redo = saved.redo || [];
           for (const l of this.doc.lines) l.u = l.u || nid('l');
+          if (!this.doc.broll) { this.doc.broll = JSON.parse(snap(toDoc(view).broll)); this.orig.broll = this.orig.broll || JSON.parse(snap(this.doc.broll)); } // bản nháp cũ (trước b-roll)
         } catch { /* hỏng: dùng bản server */ }
       } else if (saved) store.del(KEY(id));
     }
@@ -169,6 +173,7 @@ export class Store {
     if (gr.length || gs.length) p.graphics = { ...(gr.length ? { remove: gr } : {}), ...(gs.length ? { set: gs } : {}) };
     if (c.cuts?.length) p.cuts = { remove: c.cuts.map(([a, b]) => ({ start: r2(a), end: r2(b) })) };
     if ((c.ratio || '9:16') !== (o.ratio || '9:16')) p.ratio = c.ratio;
+    if (brKey(o.broll) !== brKey(c.broll)) p.broll = { set: (c.broll || []).map((b) => ({ start: r2(b.start), end: r2(b.end), source: b.source, file: b.file, word: (b.word || '').slice(0, 80) })) };
     return p;
   }
   /** Lỗi chặn xuất bản (dòng rỗng/ngắn/đè). Map uid → lý do. */

@@ -98,7 +98,8 @@ function runY(args, { onLine, signal, timeoutMs = 0 } = {}) {
   });
 }
 
-const lastErr = (s) => String(s || '').trim().split(/\r?\n/).filter((l) => /ERROR|error/i.test(l)).pop() || String(s || '').trim().split(/\r?\n/).pop() || '';
+export { runY as runYtDlp };
+export const lastErr = (s) => String(s || '').trim().split(/\r?\n/).filter((l) => /ERROR|error/i.test(l)).pop() || String(s || '').trim().split(/\r?\n/).pop() || '';
 
 /** Thông tin video (không tải): {id, title, duration, uploader, license, isLive}. Lỗi → throw. */
 export async function youtubeInfo(url, { signal } = {}) {

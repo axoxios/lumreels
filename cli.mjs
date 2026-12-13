@@ -67,12 +67,17 @@ function usage() {
               --items <ref,ref…> | --all-templates | --all-styles | --mine   -o <file.lumpack>
                        ref: 009 · sach-gon · tac-gia.ten-goi/slug (ghi rõ template:… / style:… nếu trùng)
                        Gói lạ chạy ở chế độ khoá: AI chỉ đọc/ghi trong thư mục job. Mẫu gói dùng: make --template tac-gia.ten-goi/slug
-  edit <video> --style <id> [--ratio 9:16|16:9|4:3|3:4] [--music file] [--content "dặn thêm"] [--names "tên riêng, …"] [--target 45] [--draft] [--llm off] [--json]
+  edit <video> --style <id> [--ratio 9:16|16:9|4:3|3:4] [--music file] [--content "dặn thêm"] [--names "tên riêng, …"] [--target 45] [--draft] [--llm off] [--broll off|mine|free] [--json]
+                       --broll mine: chèn cảnh trong kho của tôi (broll-lib/) ở chỗ lời nói khớp nhãn; free: thêm cảnh Pexels/Pixabay
+                       cho chỗ trống (cần khoá lưu trong app). Mặc định off.
                        dựng lại video tự quay theo thẻ kiểu edit (edit-styles/<id>.md) → edits/<id>/out.mp4
                        cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe theo mặt về khung --ratio (mặc định 9:16;
                        clip ngang + 16:9 thì giữ nguyên khung), nhạc tự hạ, sfx, −14 LUFS.
                        --draft: phụ đề PIL vẽ thẳng (nhanh), mặc định phụ đề HyperFrames. Cài trước: node edit/setup.mjs
                        --target 45: clip dài (5–20 phút) → LLM chọn đoạn hay nhất (hook … kết) thành short ≈ 45 s
+  broll-lib [--json] · broll-lib add <file…> · broll-lib tags <tên> "nhãn, nhãn"
+  broll-lib add-yt <link YouTube> [--from 0:10 --to 0:20]   tải ĐÚNG đoạn đó (≤ 60 s) vào kho, ghi nguồn (link, kênh, mốc)
+                       kho cảnh của tôi cho b-roll (chép file vào, nhãn lưu ở tags.txt); đổi chỗ kho: LUMREELS_BROLL_LIB
   edit-revise <editId> "<lời>" | --file <f>   sửa bằng lời ("bỏ 3 giây đầu", "zoom ít lại") rồi render lại, không phân tích lại
   edit-show <editId> [--json]     trạng thái, tiến độ, chữ LLM đã sửa, log
   edit-run <editId>               chạy 1 edit đã tạo (MCP/REST dùng)
@@ -308,6 +313,47 @@ try {
     }
     if (opt.json) out(jobs.length > 1 ? { jobs: results } : results[0]);
     process.exit(results.some((d) => d.status === 'error') ? 1 : 0);
+  } else if (cmd === 'broll-lib') {
+    // kho cảnh của tôi: liệt kê · thêm file (CHÉP, không di chuyển file gốc) · đặt nhãn
+    const B = await import('./edit/broll.mjs');
+    if (pos[0] === 'add') {
+      const files = pos.slice(1); if (!files.length) { usage(); process.exit(2); }
+      let bad = 0;
+      for (const f of files) {
+        const inc = path.join(B.libDir(), '.incoming'); fs.mkdirSync(inc, { recursive: true });
+        const tmp = path.join(inc, `cli-${process.pid}-${Date.now()}.part`);
+        try { fs.copyFileSync(f, tmp); const it = await B.addToLib(tmp, path.basename(f)); console.log(`+ ${it.name}  ${it.kind}${it.duration ? ' ' + it.duration + ' s' : ''}  nhãn: ${it.tags.join(', ') || '(chưa có)'}`); }
+        catch (e) { bad++; console.error(`! ${f}: ${e.message}`); }
+        finally { fs.rmSync(tmp, { force: true }); }
+      }
+      process.exit(bad ? 1 : 0);
+    }
+    if (pos[0] === 'add-yt') {
+      if (!pos[1]) { usage(); process.exit(2); }
+      const Y = await import('./edit/broll-yt.mjs');
+      const s = (k, d) => (typeof opt[k] === 'string' ? opt[k] : d);
+      try {
+        const j0 = Y.startYtJob({ url: pos[1], from: s('from', '0:00'), to: s('to', '0:10') });
+        let j = j0; let last = '';
+        while (!['done', 'error', 'cancelled'].includes(j.state)) {
+          await new Promise((r) => setTimeout(r, 700)); j = Y.ytJob(j0.id);
+          const line = `${j.state} ${j.pct}%`; if (!opt.json && line !== last) { last = line; console.log('  ' + line); }
+        }
+        if (j.state !== 'done') throw new Error(j.error || j.state);
+        if (opt.json) out(j.item);
+        else console.log(`+ ${j.item.name}  ${j.item.duration} s  nguồn: ${j.item.source.url} (${j.item.source.channel || '?'})  nhãn: ${j.item.tags.join(', ') || '(chưa có)'}`);
+        process.exit(0);
+      } catch (e) { console.error('! ' + e.message); process.exit(1); }
+    }
+    if (pos[0] === 'tags') {
+      if (!pos[1] || pos[2] === undefined) { usage(); process.exit(2); }
+      console.log(`${pos[1]}: ${B.setTags(pos[1], pos[2].split(/[,;]/)).join(', ')}`);
+      process.exit(0);
+    }
+    const items = B.listLib();
+    if (opt.json) out({ folder: B.libDir(), items });
+    else { console.log(`Kho: ${B.libDir()} (${items.length} cảnh)`); for (const it of items) console.log(`${it.name.padEnd(34)} ${it.kind.padEnd(5)} ${it.duration ? String(it.duration).padStart(6) + ' s' : '        '}  ${it.tags.join(', ')}`); }
+    process.exit(0);
   } else if (['edit', 'edit-run', 'edit-revise', 'edit-show', 'edit-rm'].includes(cmd)) {
     const E = await import('./edit/jobs.mjs');
     const log = opt.json ? () => {} : console.log;
@@ -335,7 +381,8 @@ try {
       if (!pos[0]) { usage(); process.exit(2); }
       const job = await E.createEdit({ video: pos[0], style: typeof opt.style === 'string' ? opt.style : 'sach-gon', ratio: typeof opt.ratio === 'string' ? opt.ratio : undefined, music: typeof opt.music === 'string' ? opt.music : undefined,
         content: typeof opt.content === 'string' ? readContent(opt.content) : undefined, names: typeof opt.names === 'string' ? opt.names : undefined,
-        draft: !!opt.draft, llm: opt.llm === 'off' ? 'off' : 'on', target: opt.target === undefined || opt.target === true ? undefined : opt.target });
+        draft: !!opt.draft, llm: opt.llm === 'off' ? 'off' : 'on', target: opt.target === undefined || opt.target === true ? undefined : opt.target,
+        broll: typeof opt.broll === 'string' ? opt.broll : undefined });
       r = await E.runEditJob(job.id, { log });
     } else if (cmd === 'edit-run') {
       if (!pos[0]) { usage(); process.exit(2); }

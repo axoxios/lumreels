@@ -844,6 +844,123 @@
         }
       ]
     },
+    "broll": {
+      "default": [],
+      "description": "b-roll: cảnh phủ toàn khung trên hình người nói, GIỮ tiếng gốc; phụ đề + đồ hoạ vẫn nằm trên",
+      "maxItems": 60,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0,
+            "description": "giây nguồn lúc cảnh bắt đầu (chữ nó gắn vào)"
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0,
+            "description": "giây nguồn lúc cảnh hết (qua vết cắt thì tính theo bản ra)"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "đường dẫn tuyệt đối: trong kho cảnh của tôi hoặc edits/<id>/broll/"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "mine",
+              "pexels",
+              "pixabay"
+            ]
+          },
+          "word": {
+            "default": "",
+            "description": "chữ/cụm lời nói cảnh minh hoạ",
+            "type": "string",
+            "maxLength": 80
+          },
+          "credit": {
+            "default": null,
+            "description": "nguồn / tác giả / link / giấy phép (cảnh miễn phí)",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "author": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "authorUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "page": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "license": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "author",
+                  "authorUrl",
+                  "page",
+                  "license"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "file",
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    },
     "audio": {
       "type": "object",
       "properties": {

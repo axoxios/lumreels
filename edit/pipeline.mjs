@@ -29,6 +29,7 @@ import { pickEncoder, videoArgs } from './encoder.mjs';
 import { applyPatch, applyManual } from './manual.mjs';
 import { scriptFixes } from './reel.mjs';
 import { applyTreat, alignRange } from './long-treat.mjs';
+import { planBroll, fitBroll, prepBroll, brollOverlay, BROLL_MODES } from './broll.mjs';
 
 export const EDITS = path.join(ROOT, 'edits');
 const wordKey = (w) => w.toLowerCase().normalize('NFC').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
@@ -181,6 +182,19 @@ async function editVideoIn(video, opts) {
       fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state, null, 1));
       checks.maxSec = { max: style.maxSec, ...state.maxSecRetry };
     }
+    // b-roll (Tắt / Chỉ cảnh của tôi / Của tôi + cảnh miễn phí): chọn chỗ theo lời nói, đặt theo luật, lưu vào state
+    const brollMode = BROLL_MODES.includes(opts.broll) ? opts.broll : 'off';
+    if (brollMode !== 'off') {
+      const bp = await planBrollFor(edl, { mode: brollMode, dir, llmOn, log });
+      state.broll = bp.items; state.brollMode = brollMode;
+      warnings.push(...bp.warnings);
+      const fit = fitBroll(edl, state.broll); edl.broll = fit.list;
+      for (const w of fit.warnings) { log('  ' + w); warnings.push(w); }
+      const v = validateEdl(edl, { sfxNames: SFX_NAMES });
+      if (!v.ok) throw new Error('EDL (b-roll) không hợp lệ: ' + v.errors.map((e) => `${e.code} ${e.path}: ${e.msg}`).join('; '));
+      checks.broll = { mode: brollMode, engine: bp.engine, count: edl.broll.length, items: edl.broll.map((b) => ({ source: b.source, word: b.word })) };
+      fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state, null, 1));
+    }
     const still = maxSecRequest(style, outputDuration(timelineOf(edl)));
     if (still) warnings.push(`bản ra ${outputDuration(timelineOf(edl)).toFixed(1)} s vẫn quá trần ${style.maxSec} s của kiểu ${style.id} (không tự cắt, cần người xem lại)`);
     const repair = cutRepairer({ id, dir, ing, analysis: an.data, words, style, state, checks, warnings, log });
@@ -298,6 +312,7 @@ async function buildEdl({ id, dir, ing, analysis, words, style, state, checks, w
   const kept = gw.filter((w) => w.startsWith('không bỏ '));
   edl.notes = edlNotes(edl.notes, state) + (kept.length ? ` Code giữ lại (nói liền, cắt sẽ vào giữa từ): ${kept.map((w) => w.slice('không bỏ '.length)).join('; ')}.` : '');
   edl = applyExtraCuts(edl, state.extraCuts);
+  if (state.broll?.length) { const fb = fitBroll(edl, state.broll); edl.broll = fb.list; gw.push(...fb.warnings); }
   gw.push(...applyManual(edl, state.manual)); // chỉnh tay đã làm (nhạc, giọng, look, zoom/đồ hoạ đã xoá…) giữ qua lần dựng lại
   if (edl.graphics.length) {
     // đồ hoạ: đo khung mặt bản ra (sau reframe + zoom) rồi đặt né mặt, phía trên phụ đề
@@ -567,6 +582,8 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
   // dọn lớp đồ hoạ không còn dùng
   try { const keepDirs = new Set(gl.map((x) => path.basename(x.dir))); for (const f of fs.readdirSync(path.join(dir, 'gfx-layers'))) if (!keepDirs.has(f)) fs.rmSync(path.join(dir, 'gfx-layers', f), { recursive: true, force: true }); } catch { /* chưa có */ }
   const glass = glassItems(edl);
+  // b-roll: clip đúng khung + đúng độ dài (cache theo file + độ dài), đè ở bước ghép dưới kính/đồ hoạ/phụ đề
+  const brolls = (edl.broll || []).length ? await prepBroll(dir, edl, { log }) : [];
 
   const duration = rb.seconds_out;
   let mix;
@@ -583,10 +600,10 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
   const enc = await pickEncoder();
   // hình bản ra = nền + lớp chữ: cả hai không đổi so với bản trước (chỉ chỉnh tiếng) → chép luồng hình của bản trước, không mã hoá lại
   const sigs = readJson(sigFile(dir), {});
-  const vSig = sha([sigs.base || null, lSig, !!overlay, gl.map((x) => [x.sig, x.from]), glass]);
+  const vSig = sha([sigs.base || null, lSig, !!overlay, gl.map((x) => [x.sig, x.from]), glass, ...(brolls.length ? [brolls.map((b) => [b.sig, b.t0, b.t1])] : [])]);
   const masks = [];
   for (const gi of glass) masks.push(await glassMask(dir, gi));
-  const fx = !!overlay || gl.length > 0 || glass.length > 0;
+  const fx = !!overlay || gl.length > 0 || glass.length > 0 || brolls.length > 0;
   const prevVideo = sigs.video === vSig && sigs.videoFile && sigs.videoFile !== outName && fs.existsSync(path.join(dir, sigs.videoFile)) ? path.join(dir, sigs.videoFile) : null;
   await step('ghép', async () => {
     const tmp = out.replace(/\.mp4$/, '.part.mp4');
@@ -598,6 +615,7 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
       const args = ['-hide_banner', '-y', '-i', base];
       const D = (rb.seconds_out + 1).toFixed(2);
       let n = 1; const fc = []; let cur = '[0:v]';
+      cur = brollOverlay(brolls, { args, fc, cur, next: () => n++ });
       // kính mờ (vùng ¼ cỡ, gblur σ6, mặt nạ bo góc, alpha mờ vào/ra) — trên nền, dưới thẻ đồ hoạ
       glass.forEach((gi, k) => {
         args.push('-loop', '1', '-framerate', String(OUT.fps), '-t', D, '-i', masks[k]);
@@ -863,4 +881,13 @@ function startStepIn(dir, edl, draft) {
   return STEPS.indexOf('ghép');
 }
 
-export const _internal = { buildEdl, renderEdl, runner };
+/** Gọi broll.planBroll với LLM (llm-text: API hoặc Claude Code) và cảnh miễn phí (khi chọn "free"). */
+async function planBrollFor(edl, { mode, dir, llmOn, log }) {
+  const llmWanted = llmOn && process.env.LUMREELS_BROLL_LLM !== 'off';
+  const llm = llmWanted ? async (prompt) => { const { callText } = await import('./llm-text.mjs'); return (await callText(prompt, { log: () => {}, maxTokens: 1500, timeoutMs: 120e3 })).text; } : null;
+  let stock = null;
+  if (mode === 'free') { const { stockPicker } = await import('./broll-stock.mjs'); stock = stockPicker(); }
+  return planBroll(edl, { mode, dir, llm, stock, log });
+}
+
+export const _internal = { buildEdl, renderEdl, runner, finishRender, planBrollFor };

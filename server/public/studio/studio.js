@@ -8,8 +8,10 @@ import { Store } from './store.js';
 import { Player } from './player.js';
 import { Timeline } from './timeline.js';
 import { Inspector } from './inspector.js';
+import { openPicker, openFinder, openLibrary } from './broll-ui.js';
 
-const RAIL = [['cap', 'cap', 'st.trCap'], ['music', 'music', 'st.trMusic'], ['zoom', 'zoom', 'st.trZoom'], ['gfx', 'gfx', 'st.trGfx'], null, ['ai', 'ai', 'st.railAi']];
+const RAIL = [['cap', 'cap', 'st.trCap'], ['music', 'music', 'st.trMusic'], ['zoom', 'zoom', 'st.trZoom'], ['gfx', 'gfx', 'st.trGfx'], ['broll', 'broll', 'st.trBroll'], null, ['ai', 'ai', 'st.railAi']];
+const TRACKS = ['cap', 'zoom', 'gfx', 'music', 'broll'];
 const busyOf = (v) => !!v && ['queued', 'running'].includes(v.status);
 
 class Studio {
@@ -104,6 +106,10 @@ class Studio {
       onZoomAdd: () => this.addZoom(),
       addZoom: () => this.addZoom(),
       setGfxTime: (u, f, x) => this.setGfxTime(u, f, x),
+      addBroll: () => this.addBroll(),
+      findBroll: () => this.findBroll(),
+      changeBroll: (u, tab) => this.changeBroll(u, tab),
+      openBrollLib: () => openLibrary(),
       uploadMusic: (f) => this.uploadMusic(f),
       revise: (s) => this.revise(s),
       job: () => this.job,
@@ -189,7 +195,7 @@ class Studio {
   repaintAll() {
     if (!this.store.view) return;
     this.paintTop(); this.paintRail();
-    this.timeline.setFocus(['cap', 'zoom', 'gfx', 'music'].includes(this.mode) ? this.mode : 'cap');
+    this.timeline.setFocus(TRACKS.includes(this.mode) ? this.mode : 'cap');
     this.timeline.layout();
     this.insp.render();
     this.player.tick();
@@ -245,7 +251,7 @@ class Studio {
   }
   setMode(m, user) {
     this.mode = m;
-    if (['cap', 'zoom', 'gfx', 'music'].includes(m)) this.timeline.setFocus(m);
+    if (TRACKS.includes(m)) this.timeline.setFocus(m);
     if (m === 'review') { this.timeline.setFocus('cap'); this.review.goto(this.review.index(), true); }
     this.paintRail(); this.paintTop(); this.insp.render();
     if (user && narrow()) this.openSheet();
@@ -297,6 +303,7 @@ class Studio {
     if (s.kind === 'cap') return d.lines.find((x) => x.u === s.u);
     if (s.kind === 'zoom') return d.zooms.find((x) => x.u === s.u);
     if (s.kind === 'gfx') return d.gfx.find((x) => x.u === s.u);
+    if (s.kind === 'broll') return (d.broll || []).find((x) => x.u === s.u);
     if (s.kind === 'music') return d.music.source !== 'none' ? d.music : null;
     if (s.kind === 'clip') return s.b - s.a >= 1 / 30 ? s : null;
     if (s.kind === 'cut') return (d.cuts || [])[s.i] || null;
@@ -341,6 +348,7 @@ class Studio {
     if (s.kind === 'cap') this.store.commit((d) => { d.lines = d.lines.filter((x) => x.u !== s.u); });
     else if (s.kind === 'zoom') this.store.commit((d) => { d.zooms = d.zooms.filter((x) => x.u !== s.u); });
     else if (s.kind === 'gfx') this.store.commit((d) => { d.gfx = d.gfx.filter((x) => x.u !== s.u); });
+    else if (s.kind === 'broll') this.store.commit((d) => { d.broll = (d.broll || []).filter((x) => x.u !== s.u); });
     else if (s.kind === 'music') this.store.commit((d) => { d.music.source = 'none'; });
     else if (s.kind === 'clip') { if (this.store.addCut(s.a, s.b)) this.toast(t('st.cutDone', { a: fmtT(s.a), b: fmtT(s.b) })); }
     else if (s.kind === 'cut') this.store.commit((d) => { d.cuts = (d.cuts || []).filter((_, i) => i !== s.i); });
@@ -365,6 +373,71 @@ class Studio {
     const z = { u: `zn${Date.now().toString(36)}`, n: null, at: tt, dur: r2(Math.min(1.5, room)), scale: 1.1, kind: 'push' };
     st.commit((d) => { d.zooms.push(z); d.zooms.sort((a, b) => a.at - b.at); });
     this.select({ kind: 'zoom', u: z.u });
+  }
+  // ---- b-roll ----
+  ratioNow() { return this.store.doc?.ratio || this.store.view?.output?.ratio || '9:16'; }
+  /** Chèn 1 cảnh vào [start, end] (giây bản ra): cắt ngắn trước khối sau; đè khối có sẵn → không chèn. */
+  insertBroll(spot, item) {
+    const st = this.store; if (!st.doc || st.view?.readOnly) return false;
+    const dur = st.view.duration; const list = st.doc.broll || [];
+    const a = r2(clamp(spot.start, 0, dur - 0.5));
+    if (list.some((b) => a >= b.start - 1e-3 && a < b.end)) { this.toast(t('st.brollHere'), 'bad'); return false; }
+    const next = list.filter((b) => b.start > a).sort((p, q) => p.start - q.start)[0];
+    const z = r2(Math.min(spot.end, next ? next.start : dur, a + 10));
+    if (z - a < 0.5) { this.toast(t('st.brollNoRoom'), 'bad'); return false; }
+    const nb = { u: `bn${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, start: a, end: z, source: item.source, file: item.file, word: (spot.word || '').slice(0, 80), credit: item.credit || null, url: item.url || null, thumb: item.thumb || null, kind: item.kind || 'video' };
+    st.commit((d) => { d.broll = [...(d.broll || []), nb].sort((p, q) => p.start - q.start); });
+    this.select({ kind: 'broll', u: nb.u }, { quiet: true }); this.insp.render();
+    this.toast(t('st.brollAdded', { a: fmtT(a), b: fmtT(z) }));
+    return true;
+  }
+  /** + Thêm b-roll ở đây: chọn cảnh (của tôi / miễn phí) cho chỗ đầu phát, dài 2,5 s (ngắn lại nếu sát khối sau). */
+  addBroll() {
+    const st = this.store; if (!st.doc || st.view?.readOnly) return;
+    const tt = r2(this.player.time); const list = st.doc.broll || [];
+    const hit = list.find((b) => tt >= b.start - 1e-3 && tt < b.end);
+    if (hit) { this.select({ kind: 'broll', u: hit.u }); this.toast(t('st.brollHere')); return; }
+    const next = list.filter((b) => b.start > tt).sort((p, q) => p.start - q.start)[0];
+    const end = Math.min(tt + 2.5, next ? next.start : st.view.duration);
+    if (end - tt < 0.5) { this.toast(t('st.brollNoRoom'), 'bad'); return; }
+    const word = this.wordsAt(tt, end);
+    this.player.pause();
+    openPicker({ editId: this.id, ratio: this.ratioNow(), word, query: word, tab: 'mine', titleKey: 'br.addTitle', onPick: (item) => this.insertBroll({ start: tt, end, word }, item) });
+  }
+  /**
+   * Chữ phụ đề quanh mốc a (gắn vào cảnh mới để rê chuột thấy): lấy từ chữ đang nói lúc a tới dấu câu kế tiếp, tối đa 4 chữ,
+   * bỏ từ chức năng ở đầu/cuối và dấu câu — không ghép qua dấu câu ("… là. Những nhà …").
+   */
+  wordsAt(a, b) {
+    const l = (this.store.doc?.lines || []).find((x) => x.end > a && x.start <= a) || (this.store.doc?.lines || []).find((x) => x.end > a && x.start < b);
+    if (!l) return '';
+    const ws = plain(l.text).split(/\s+/).filter(Boolean);
+    const at = Math.max(0, Math.min(ws.length - 1, Math.floor(((Math.max(a, l.start) - l.start) / Math.max(0.01, l.end - l.start)) * ws.length)));
+    const STOP = new Set('là và của thì mà cái con chiếc những các một này đó kia nó với cho để có không rồi cũng đã đang sẽ bị được ở như nhé nha ạ à ừ ờ ơ vậy thế nhưng vì nên hay hoặc thì lại còn mình bạn anh em tôi tao mày'.split(' '));
+    const clean = (w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    // đầu cụm: lùi về đầu mệnh đề (sau dấu câu gần nhất phía trước), tối đa 2 chữ
+    let s = at; while (s > 0 && at - s < 2 && !/[.,!?;:…]$/.test(ws[s - 1])) s--;
+    const out = [];
+    for (let k = s; k < ws.length && out.length < 4; k++) { out.push(ws[k]); if (/[.,!?;:…]$/.test(ws[k])) break; }
+    let seg = out.map(clean).filter(Boolean);
+    while (seg.length && STOP.has(seg[0].toLowerCase())) seg.shift();
+    while (seg.length && STOP.has(seg[seg.length - 1].toLowerCase())) seg.pop();
+    return seg.join(' ').slice(0, 80);
+  }
+  /** Đổi cảnh / Dùng cảnh của tôi cho khối u (giữ giờ + chữ gắn). */
+  changeBroll(u, tab) {
+    const b = (this.store.doc?.broll || []).find((x) => x.u === u); if (!b) return;
+    this.player.pause();
+    openPicker({ editId: this.id, ratio: this.ratioNow(), word: b.word, query: b.word, tab, titleKey: tab === 'mine' ? 'br.mineTitle' : 'br.changeTitle',
+      onPick: (item) => { this.store.commit((d) => { const y = (d.broll || []).find((x) => x.u === u); if (y) Object.assign(y, { source: item.source, file: item.file, url: item.url || null, thumb: item.thumb || null, credit: item.credit || null, kind: item.kind || 'video' }); }); this.toast(t('st.brollChanged')); } });
+  }
+  /** Tìm b-roll: chỗ nên chèn theo lời nói (từ bản đã xuất) + cảnh cho từng chỗ. */
+  findBroll() {
+    if (!this.store.doc || this.store.view?.readOnly) return;
+    this.player.pause();
+    // gửi b-roll đang có trong Studio (kể cả chưa xuất bản): server né đúng chỗ đã chèn, không theo edl.json trên đĩa
+    const current = () => (this.store.doc?.broll || []).map((b) => ({ start: Math.round(b.start * 100) / 100, end: Math.round(b.end * 100) / 100, source: b.source, file: b.file, word: (b.word || '').slice(0, 80) }));
+    openFinder({ editId: this.id, ratio: this.ratioNow(), current, onUse: (sp, item) => this.insertBroll(sp, item) });
   }
   setGfxTime(u, f, x) {
     const st = this.store; const g = st.doc.gfx.find((y) => y.u === u); if (!g) return;
@@ -479,6 +552,7 @@ class Studio {
   // ---- phím tắt ----
   onKey(e) {
     if (!this.id || this.R.hidden) return;
+    if (document.querySelector('dialog.br-dlg[open]')) return; // hộp b-roll đang mở: phím thuộc về hộp
     const tg = e.target; const typing = tg.closest?.('input, textarea, select, [contenteditable="true"]');
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
