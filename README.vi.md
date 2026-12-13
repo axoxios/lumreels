@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 100 mẫu phong cách (mỗi tuần thêm mẫu mới).<br>
+  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 160 mẫu phong cách (mỗi tuần thêm mẫu mới).<br>
   Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt hoặc tiếng Anh.
 </p>
 
@@ -27,7 +27,7 @@
 
 |  |  |
 |---|---|
-| 🎬 **Hơn 100 mẫu phong cách** | Faceless, quảng cáo, đa phong cách: shader vũ trụ, 3D low-poly, giấy cắt, pixel 8-bit, risograph, terminal… Mỗi mẫu là một file mô tả bằng chữ (màu, font, bố cục, nhịp theo giây), không kèm video gốc. |
+| 🎬 **Hơn 160 mẫu phong cách** | Faceless, quảng cáo, đa phong cách, văn hoá Việt: shader vũ trụ, 3D low-poly, giấy cắt, pixel 8-bit, risograph, terminal… Mỗi mẫu là một file mô tả bằng chữ (màu, font, bố cục, nhịp theo giây), không kèm video gốc. |
 | ✍️ **AI viết cảnh, không ghép template** | Claude viết cảnh mới cho từng nội dung, tự xem ảnh xem thử và sửa. Nút **Viết lại kịch bản** xếp chữ của bạn vào đúng ô của mẫu. |
 | 🔊 **Âm thanh trọn gói** | 6 kiểu nhạc nền, ~30 tiếng động gắn theo chuyển động, giọng đọc tiếng Việt (VieNeu) và tiếng Anh (Kokoro), đều chạy trên máy, dự phòng edge-tts; chuẩn −14 LUFS. Đổi nhạc/giọng không phải dựng lại hình. |
 | 🧩 **Nhiều mẫu một lần** | Bật **Chọn nhiều mẫu**, chọn tối đa 12 mẫu, gõ nội dung một lần: mỗi mẫu ra 1 video (cả `POST /api/jobs/batch`, `--template 009,045`, MCP `templateIds`). |
@@ -36,6 +36,7 @@
 | 🇻🇳 **Tiếng Việt chuẩn** | 25 họ font có dấu tiếng Việt, tự kiểm font thiếu dấu, chữ tràn khung, chữ quá nhỏ trước khi render. |
 | ✂️ **Edit video bạn tự quay** (thử nghiệm) | Thả clip nói trước máy, chọn kiểu edit: LumReels chép lời (Whisper large-v3 tiếng Việt), Claude cắt chỗ ngập ngừng, nói dở, nói lại, rồi thêm phụ đề theo từng chữ, zoom nhấn, reframe 9:16 theo mặt, nhạc của bạn tự hạ khi nói, tiếng động, chuẩn −14 LUFS. Sửa bằng lời ("bỏ 3 giây đầu", "zoom ít lại") mà không phân tích lại. Cài một lần: `node edit/setup.mjs` (Python 3.10–3.12, ~6 GB gồm model giọng). Tab trên giao diện, `node cli.mjs edit`, REST `/api/edits`, MCP `edit_video`. |
 | 🎞️ **Cắt clip dài thành reels** (beta) | Dán đường dẫn file hoặc link YouTube (yt-dlp, chỉ video bạn có quyền dùng) của podcast, livestream tới 4 giờ: LumReels chép lời theo khối 5 phút (ngắt giữa chừng chạy tiếp được), Claude chọn các đoạn đứng riêng được, chấm điểm 0–100 và nói lý do. Duyệt, chỉnh mép, chọn kiểu từng đoạn rồi dựng thành reel 9:16 sửa tiếp được trong Studio, hoặc để nó tự dựng N đoạn điểm cao nhất. Tab giao diện, `node cli.mjs long`, REST `/api/longs`, MCP `cut_long_video`. |
+| 🎥 **B-roll** (beta) | Trong Edit, LumReels đọc lời bạn nói rồi gợi ý cảnh chèn hợp ý: cảnh miễn phí từ Pexels, Pixabay (khoá miễn phí của bạn), clip tự quay trong **Kho cảnh của tôi** (đặt nhãn, nói đúng nhãn là app chèn), hoặc một đoạn YouTube chọn ngay trong app (tìm theo từ khoá, mặc định chỉ video CC, xem rồi đặt điểm đầu/cuối, tối đa 60 giây). Studio có hàng B-roll riêng trên timeline. CLI `broll-lib`, MCP `add_broll`. |
 
 ## Thư viện mẫu
 
