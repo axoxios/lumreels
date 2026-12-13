@@ -1968,5 +1968,263 @@
   ],
   "difficulty": 3,
   "narration": false
+ },
+ {
+  "id": "145",
+  "name": "Thị trấn khối kỳ lạ",
+  "blurb": "Thị trấn khối kiểu map game sandbox nắng đẹp, luật phi lý \"Ở thị trấn này…\", từ khoá hoá khối vàng 3D rơi xuống phố.",
+  "category": "multi-style",
+  "genre": "thế giới khối sandbox × ngụ ngôn \"Ở thị trấn này…\" × phụ đề karaoke tô đỏ",
+  "technique": [
+   "three",
+   "dom"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "146",
+  "name": "Obby nhảy ải",
+  "blurb": "Nhân vật khối chạy nhảy qua bục kẹo trên dung nham, mỗi bục là một mục; rơi, hồi sinh rồi cả đường lật 90°.",
+  "category": "multi-style",
+  "genre": "đường chạy nhảy bục × top-N × checkpoint/hồi sinh (+ lật trọng lực)",
+  "technique": [
+   "three",
+   "webgl-shader",
+   "dom"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "147",
+  "name": "Đám đông qua cổng nhân",
+  "blurb": "Đám người tí hon chạy qua cổng +10, ×2, −5 như quảng cáo game; cổng ×3 cuối làm đám đông phình gấp ba.",
+  "category": "multi-style",
+  "genre": "ad game \"đám đông qua cổng ×2/+10\" × lãi kép",
+  "technique": [
+   "three",
+   "dom"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "148",
+  "name": "Rút chốt vàng",
+  "blurb": "Giải đố rút chốt như quảng cáo game: rút sai thì dung nham đổ và tua lại, rút đúng thì vàng chảy đầy hũ.",
+  "category": "multi-style",
+  "genre": "ad game \"rút chốt\" × dòng tiền",
+  "technique": [
+   "canvas2d",
+   "svg"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "149",
+  "name": "Máy gắp thú",
+  "blurb": "Tủ máy gắp đèn LED hồng xanh: lần một càng gắp trượt, lần hai trúng viên nang và bung chữ kết quả.",
+  "category": "multi-style",
+  "genre": "máy gắp khu vui chơi × thẻ kết quả",
+  "technique": [
+   "three"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "150",
+  "name": "Mở gói thẻ ánh kim",
+  "blurb": "Xé gói giấy bạc, ba thẻ trượt ra, thẻ cuối SIÊU HIẾM bật sáng holo cầu vồng và xoay 3D khoe chỉ số.",
+  "category": "multi-style",
+  "genre": "mở gói thẻ sưu tầm × độ hiếm × chỉ số",
+  "technique": [
+   "three",
+   "webgl-shader"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "151",
+  "name": "Slime đua kính hiển vi",
+  "blurb": "Giọt slime hồng kim tuyến đua trong trường kính hiển vi, qua cổng boost kéo giãn, rồi giãn thành con số chốt.",
+  "category": "multi-style",
+  "genre": "slime ASMR × kính hiển vi × HUD đua tốc độ",
+  "technique": [
+   "webgl-shader",
+   "svg"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "152",
+  "name": "Hạt nước hợp cấp",
+  "blurb": "Hạt hydrogel rơi vào khay, hai hạt cùng cấp nhập thành hạt to hơn; hạt lớn nhất hút sạch badge đỏ.",
+  "category": "multi-style",
+  "genre": "hạt hydrogel × game hợp nhất cấp × hộp thư UI",
+  "technique": [
+   "three",
+   "svg"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "153",
+  "name": "Bách khoa vô lý",
+  "blurb": "Sinh vật ghép đồ vật lao vào thẻ tiêu bản, tiến hoá thành trùm rồi bị con dấu PHÂN LOẠI ép thành sticker.",
+  "category": "multi-style",
+  "genre": "meme sinh vật ghép × thẻ tiêu bản × thanh trùm",
+  "technique": [
+   "canvas2d",
+   "svg"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "154",
+  "name": "Chữ phồng vượt chướng ngại",
+  "blurb": "Một từ bằng chữ bơm hơi cam chạy trên đường đua tím, bị búa xốp đập bẹp, chui cổng hẹp rồi bung thành tiêu đề.",
+  "category": "multi-style",
+  "genre": "chữ bơm hơi × đường chướng ngại × mũi tên đổi làn",
+  "technique": [
+   "three",
+   "dom"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "155",
+  "name": "Ngũ quả xếp khối",
+  "blurb": "Mãng cầu, dừa, đu đủ, xoài 3D rơi xếp khít lên mâm bồng đồng như game xếp khối; đủ hàng \"cầu vừa đủ xài\" thì loé vàng.",
+  "category": "viet-nam",
+  "genre": "mâm ngũ quả × trò xếp khối rơi",
+  "technique": [
+   "three"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "156",
+  "name": "Lân nhịp combo",
+  "blurb": "Đầu lân giấy bồi nhún theo game nhịp mặt trống; combo ×10 thì lân phóng lên cột ngậm bao lì xì, pháo giấy đỏ bung.",
+  "category": "viet-nam",
+  "genre": "múa lân × game âm nhạc làn nốt",
+  "technique": [
+   "three",
+   "canvas2d"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "157",
+  "name": "Xe máy chở núi đồ",
+  "blurb": "Xe số chạy giữa phố nắng, đồ đạc rơi chồng lên baga thành tháp đung đưa, thước đo vượt ngân sách, máy lùi lộ cả núi.",
+  "category": "viet-nam",
+  "genre": "xe máy chở hàng cồng kềnh × xếp chồng cân bằng",
+  "technique": [
+   "three"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "158",
+  "name": "Karaoke VCD hoàng hôn",
+  "blurb": "Nền biển hoàng hôn mờ nhoè như đĩa karaoke đầu 2000, bốn chấm đếm nhịp, chữ viền dày tô màu theo lời NAM / NỮ.",
+  "category": "viet-nam",
+  "genre": "đĩa karaoke VCD đầu 2000 × câu chốt",
+  "technique": [
+   "webgl-shader",
+   "dom"
+  ],
+  "difficulty": 2,
+  "narration": false
+ },
+ {
+  "id": "159",
+  "name": "Bài chòi gameshow",
+  "blurb": "Ba chòi tre mái tranh miền Trung thành gameshow: thẻ bài bật khỏi ống, lật 3D, cờ \"TRÚNG\" giơ cao.",
+  "category": "viet-nam",
+  "genre": "bài chòi × gameshow/bảng nhiệm vụ lật thẻ",
+  "technique": [
+   "three",
+   "svg",
+   "dom"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "160",
+  "name": "Xe bánh mì pit-stop",
+  "blurb": "Xe bánh mì vỉa hè thành đội pit-stop: găng tay màu lắp từng lớp có nhãn giá, đồng hồ đỏ chớp, ổ bánh về đích.",
+  "category": "viet-nam",
+  "genre": "xe bánh mì × pit-stop speedrun × lớp nguyên liệu có giá",
+  "technique": [
+   "canvas2d",
+   "svg"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "161",
+  "name": "Lá dong đua gói",
+  "blurb": "Gói bánh chưng thành màn đua tốc độ: lá dong gấp từng nếp, lạt buộc, rồi dùng lạt cắt bánh chia 4 phần.",
+  "category": "viet-nam",
+  "genre": "gói bánh chưng × speedrun × mặt cắt chia phần",
+  "technique": [
+   "canvas2d",
+   "svg"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "162",
+  "name": "Mái ngói domino sóng",
+  "blurb": "Mái ngói âm dương phố cổ lật như domino, sóng sáng lan chéo; hai chuỗi gặp nhau, cả mái lộ chữ khổng lồ.",
+  "category": "viet-nam",
+  "genre": "ngói âm dương × domino × giao thoa sóng",
+  "technique": [
+   "three"
+  ],
+  "difficulty": 4,
+  "narration": false
+ },
+ {
+  "id": "163",
+  "name": "Thư pháp chém chữ",
+  "blurb": "Giấy đỏ Tết, khối chữ và quả bay lên bị nét cọ chém mực tung; ba nhát chém ghép thành chữ thư pháp Quốc ngữ.",
+  "category": "viet-nam",
+  "genre": "thư pháp Quốc ngữ × game chém trái cây",
+  "technique": [
+   "canvas2d",
+   "svg"
+  ],
+  "difficulty": 3,
+  "narration": false
+ },
+ {
+  "id": "164",
+  "name": "Áo dài nhiễu xạ",
+  "blurb": "Hai tà áo dài tím Huế uốn chữ S ánh cầu vồng như cách tử, thẻ swatch lao vào, tà quét tách ánh sáng thành tiêu đề.",
+  "category": "viet-nam",
+  "genre": "áo dài Huế × cách tử nhiễu xạ × bảng swatch thời trang",
+  "technique": [
+   "webgl-shader",
+   "svg"
+  ],
+  "difficulty": 4,
+  "narration": false
  }
 ]
