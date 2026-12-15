@@ -50,7 +50,7 @@
 
 ### Windows: một file, bấm đúp
 
-1. Tải [`LumReels-Setup.cmd`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.cmd) ở [bản phát hành mới nhất](https://github.com/lumtekvn/lumreels/releases/latest), bấm đúp.
+1. Tải [`LumReels-Setup.zip`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip) ở [bản phát hành mới nhất](https://github.com/lumtekvn/lumreels/releases/latest), giải nén, rồi bấm đúp `LumReels-Setup.cmd` bên trong.
 2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm install`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
 3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
 
@@ -66,8 +66,10 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. Máy chưa có `winget`: cài **App Installer** từ Microsoft Store rồi chạy lại.
 - Gỡ: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Video đã dựng được chuyển sang `~/.lumreels/backup-…`; khoá và giọng trong `~/.lumreels` giữ nguyên, thêm `-Purge` để xoá cả.
 
+**Phần mềm diệt virus cảnh báo.** Vài phần mềm diệt virus (Kaspersky báo `HEUR:Trojan.BAT.Alien.gen`) chặn script cài đặt theo mẫu câu lệnh chứ không theo việc script làm. Các file làm gì: `LumReels-Setup.cmd` chỉ chạy `install.ps1` cùng thư mục (không tải gì); `install.ps1` cài Node, ffmpeg, Chrome, Git qua `winget`, clone repo này rồi `npm install`; `start.cmd` mở cửa sổ PowerShell thu nhỏ để bật server trên máy ở cổng 4400 rồi mở trình duyệt. `-ExecutionPolicy Bypass` chỉ áp cho đúng tiến trình đó, không đổi cấu hình máy. Mọi script đều là chữ thường: đọc trước khi chạy, và so file zip với mã SHA-256 trong ghi chú phát hành.
+
 **Cho người phát hành (dev):** bộ cài chỉ thấy bản mới khi có tag `v*` trên GitHub. Phát hành: cập nhật `version` trong `package.json`, commit lên `main`, rồi
-`git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Tag theo dạng `vX.Y.Z` (bộ cài sắp theo số phiên bản, `v0.10.0` mới hơn `v0.9.0`).
+`git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Sau đó gắn `LumReels-Setup.zip` (tạo bằng `node install/windows/make-setup-zip.mjs`) vào bản phát hành và dán mã SHA-256 vào ghi chú. Tag theo dạng `vX.Y.Z` (bộ cài sắp theo số phiên bản, `v0.10.0` mới hơn `v0.9.0`).
 
 ### Cài thủ công (macOS, Linux, hoặc tự làm trên Windows)
 

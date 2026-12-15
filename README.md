@@ -50,7 +50,7 @@
 
 ### Windows: one file, double-click
 
-1. Download [`LumReels-Setup.cmd`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.cmd) from the [latest release](https://github.com/lumtekvn/lumreels/releases/latest) and double-click it.
+1. Download [`LumReels-Setup.zip`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip) from the [latest release](https://github.com/lumtekvn/lumreels/releases/latest), extract it, and double-click `LumReels-Setup.cmd` inside.
 2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm install`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
 3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
 
@@ -66,8 +66,10 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. No `winget` on the machine: install **App Installer** from the Microsoft Store and run it again.
 - Uninstall: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Rendered videos move to `~/.lumreels/backup-…`; keys and voices in `~/.lumreels` stay unless you add `-Purge`.
 
+**Antivirus warnings.** Some antivirus tools (Kaspersky reported `HEUR:Trojan.BAT.Alien.gen`) flag installer scripts by pattern, not by what they do. What the files do: `LumReels-Setup.cmd` only runs `install.ps1` from the same folder (no download); `install.ps1` installs Node, ffmpeg, Chrome and Git through `winget`, clones this repo and runs `npm install`; `start.cmd` opens a minimized PowerShell window that starts the local server on port 4400 and opens your browser. `-ExecutionPolicy Bypass` applies to that one process only and changes no machine setting. Every script is plain text: read it before running, and check the zip against the SHA-256 in the release notes.
+
 **For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub. To release: bump `version` in `package.json`, commit to `main`, then
-`git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Use `vX.Y.Z` (the installer sorts by version, so `v0.10.0` beats `v0.9.0`).
+`git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Then attach `LumReels-Setup.zip` (built by `node install/windows/make-setup-zip.mjs`) to the release and paste its SHA-256 into the notes. Use `vX.Y.Z` (the installer sorts by version, so `v0.10.0` beats `v0.9.0`).
 
 ### Manual install (macOS, Linux, or by hand on Windows)
 

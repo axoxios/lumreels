@@ -54,3 +54,4 @@ edits/
 longs/
 # kho cảnh b-roll của người dùng (edit/broll.mjs)
 broll-lib/
+/dist/
