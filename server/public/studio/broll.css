@@ -113,6 +113,10 @@ dialog.br-dlg[open] { display: flex; }
   .studio { --tl-h: 300px; }
   .tl-labs .lab[data-k="broll"], .r-broll { height: 34px; }
   .br-head, .br-body { padding-left: 14px; padding-right: 14px; }
+  /* tiêu đề dài ("AI chọn đoạn b-roll") không bị cắt: xuống dòng, chữ nhỏ hơn, nút Đóng chỉ còn biểu tượng */
+  .br-head h2 { white-space: normal; overflow: visible; font-size: 20px; overflow-wrap: anywhere; }
+  .br-head .br-x span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .br-head .br-x { min-width: 44px; min-height: 44px; justify-content: center; }
   .br-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .br-tabs { min-width: 0; width: 100%; }
 }
@@ -271,3 +275,6 @@ dialog.br-dlg[open] { display: flex; }
 @media (prefers-reduced-motion: reduce) { .br-aipick { transition: none; } }
 .br-tabs button { white-space: nowrap; }
 .br-body > [hidden] { display: none !important; }
+.br-aisaved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line-2); font-size: 14px; }
+.br-aisaved[hidden] { display: none; }
+.br-aipick[data-state="queued"] { opacity: .8; }

@@ -9,7 +9,13 @@ const PIXABAY_URL = 'https://pixabay.com/api/docs/';
 /** Link ra ngoài chỉ nhận https của Pexels/Pixabay (server đã lọc, lọc thêm ở đây). */
 const extUrl = (u) => (typeof u === 'string' && /^https:\/\/([a-z0-9-]+\.)*(pexels|pixabay)\.com\//i.test(u) ? u : null);
 const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
-const errText = (e) => I.srv(e?.message || String(e));
+/** Lỗi server → chữ: có errKey thì dịch theo br.err.<khoá> (vi/en), không thì dịch chuỗi server. */
+const errText = (e) => { const k = e?.errKey ? `br.err.${e.errKey}` : null; return k && t(k) !== k ? t(k) : I.srv(e?.message || String(e)); };
+const srvErr = (j, status) => Object.assign(new Error(j?.error || (status ? 'HTTP ' + status : j?.state || 'lỗi')), { errKey: j?.errKey || null, status });
+/** Đề xuất AI theo bản edit (trong phiên): editId → {jobId, res, nClips, states: Map n → 'done' | 'skipped'}. */
+const AI_SAVED = new Map();
+/** Cảnh trong kho được cho AI xem (cùng luật server libAiOk): clip YouTube / đoạn cắt từ YouTube phải là CC. */
+const libAiOk = (it) => { const s = it?.source; const yt = s?.type === 'youtube' || (s?.type === 'cut' && s.origType === 'youtube'); return !yt || /creative commons/i.test(String(s.license || '')); };
 /** Link nguồn YouTube (server dựng lại từ id): chỉ nhận đúng dạng watch?v=<id>[&t=Ns]. */
 const ytUrl = (u) => (typeof u === 'string' && /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}(&t=\d+s)?$/.test(u) ? u : null);
 /** "1:05" / "1:02:03" / "75" → giây; sai → NaN (cùng luật với edit/broll-yt.mjs parseClock). */
@@ -83,7 +89,7 @@ function libCard(it, { pick, refresh, ai = null }) {
   const th = mediaThumb(it, { label: yt ? t('br.ytSrc') : null });
   c.append(th);
   // ô tích nằm góc dưới-trái ảnh (góc trên-trái đã có nhãn nguồn, góc dưới-phải có thời lượng)
-  if (ai && it.kind === 'video') th.append(ai.check({ kind: 'mine', name: it.name, title: it.orig || it.name, thumb: it.thumb, duration: it.duration }));
+  if (ai && it.kind === 'video' && libAiOk(it)) th.append(ai.check({ kind: 'mine', name: it.name, title: it.orig || it.name, thumb: it.thumb, duration: it.duration }));
   const meta = el('div', 'br-meta');
   meta.append(el('b', 'nm', it.orig || it.name, { title: it.name }));
   if (yt) {
@@ -708,7 +714,7 @@ export async function openPicker({ editId, ratio, word = '', query = '', tab = '
   const { d, body } = dialog(titleKey, { wide: true, vars: { word } });
   if (word) body.append(el('p', 'br-lead', t('br.forWord', { word })));
   const tray = ai ? aiTray({ editId, ...ai, body }) : null;
-  if (tray) body.append(el('p', 'br-lead', t('br.aiLead', { n: AI_MAX })));
+  if (tray) body.append(el('p', 'br-lead', t('br.aiLead', { n: AI_MAX })), tray.saved);
   const seg = el('div', 'st-seg br-tabs', null, { role: 'tablist' });
   const pane = el('div', 'br-pane', null, { role: 'tabpanel' });
   const pick = (item) => { d.close(); onPick?.(item); };
@@ -750,10 +756,10 @@ const aiKey = (c) => (c.kind === 'yt' ? `yt-${c.id}` : c.kind === 'mine' ? `mine
 /** "0:12 ← clip B 3:10–3:16" */
 export const aiPickLine = (p) => `${fmtDur(p.at_s)} ← ${t('br.aiClip', { l: p.clip_label })} ${clock(p.from_s)}–${clock(p.to_s)}`;
 /** Nhận 1 đề xuất: tải đúng đoạn bản nét → mục b-roll cho Studio (YouTube: theo dõi việc tải vào kho). */
-async function takePick(editId, p, { alive = () => true, onPct = () => {} } = {}) {
-  const r = await fetch(`/api/edits/${encodeURIComponent(editId)}/broll/ai/take`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clip: p.clip_id, from: p.from_s, to: p.to_s }) });
+async function takePick(editId, jobId, p, { alive = () => true, onPct = () => {} } = {}) {
+  const r = await fetch(`/api/edits/${encodeURIComponent(editId)}/broll/ai/take`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: jobId, n: p.n }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status });
+  if (!r.ok) throw srvErr(j, r.status);
   if (r.status !== 202) return j.item;
   let job = j.job;
   while (!['done', 'error', 'cancelled'].includes(job.state)) {
@@ -761,7 +767,7 @@ async function takePick(editId, p, { alive = () => true, onPct = () => {} } = {}
     if (!alive()) throw new Error(t('br.ytCancelled'));
     job = (await getJSON(`/api/broll/yt/jobs/${job.id}`)).job; onPct(job.pct || 0);
   }
-  if (job.state !== 'done') throw new Error(job.error || job.state);
+  if (job.state !== 'done') throw srvErr(job, 0);
   return mineItem(job.item);
 }
 /**
@@ -809,15 +815,24 @@ function aiTray({ editId, lines, current, onInsert, body }) {
   go.addEventListener('click', () => run());
 
   // ---- kết quả ----
+  // Đề xuất giữ theo bản edit trong phiên (đóng rồi mở lại hộp vẫn Nhận được); server giữ lô 12 giờ.
+  const savedBox = el('div', 'br-aisaved', null, { hidden: true });
+  const paintSaved = () => {
+    const s = AI_SAVED.get(editId);
+    const left = s ? s.res.picks.filter((p) => !s.states.has(p.n)).length : 0;
+    savedBox.hidden = !left;
+    if (!left) { savedBox.replaceChildren(); return; }
+    const b = el('button', 'btn ghost sm', null, { type: 'button' }); b.append(icon('ai'), el('span', null, t('br.aiSavedOpen')));
+    b.addEventListener('click', () => { const v = openView(s.nClips); render(v, s); });
+    savedBox.replaceChildren(el('span', null, t('br.aiSaved', { n: left })), b);
+  };
   let ac = null;
-  const run = async () => {
-    if (!sel.size) return;
-    ac?.abort(); ac = new AbortController(); const sig = ac.signal;
-    const clips = [...sel.values()];
+  const openView = (nClips) => {
+    ac?.abort(); ac = new AbortController();
     const view = el('section', 'br-aires', null, { 'aria-labelledby': 'brAiT', tabindex: '-1' });
     const head = el('div', 'br-aihead');
     const back = el('button', 'btn ghost sm', null, { type: 'button' }); back.append(icon('back'), el('span', null, t('br.aiBack')));
-    head.append(back, el('h3', null, t('br.aiResTitle', { n: clips.length }), { id: 'brAiT' }));
+    head.append(back, el('h3', null, t('br.aiResTitle', { n: nClips }), { id: 'brAiT' }));
     const st = el('p', 'br-status', null, { role: 'status', 'aria-live': 'polite' });
     const prog = el('div', 'br-aiprog'); const pb = el('progress', null, null, { max: '100', value: '0', 'aria-label': t('br.aiProgress') }); const cancel = el('button', 'btn ghost sm', t('br.ytCancel'), { type: 'button' });
     prog.append(pb, cancel);
@@ -826,10 +841,19 @@ function aiTray({ editId, lines, current, onInsert, body }) {
     const kids = [...body.children].filter((x) => x !== view); const was = kids.map((k) => k.hidden);
     for (const k of kids) k.hidden = true;
     body.append(view); body.scrollTop = 0; view.focus({ preventScroll: true });
-    let jobId = null;
-    const close = () => { ac.abort(); if (jobId) postJSON(`/api/broll/ai/jobs/${jobId}/cancel`, {}).catch(() => {}); view.remove(); kids.forEach((k, i) => { k.hidden = k === bar ? sel.size === 0 : was[i]; }); go.focus(); };
+    const v = { view, head, st, prog, pb, list, back, sig: ac.signal, jobId: null };
+    const close = () => {
+      ac.abort(); if (v.jobId) postJSON(`/api/broll/ai/jobs/${v.jobId}/cancel`, {}).catch(() => {});
+      view.remove(); kids.forEach((k, i) => { k.hidden = k === bar ? sel.size === 0 : was[i]; }); paintSaved(); go.focus();
+    };
     back.addEventListener('click', close);
     cancel.addEventListener('click', close);
+    return v;
+  };
+  const run = async () => {
+    if (!sel.size) return;
+    const clips = [...sel.values()];
+    const v = openView(clips.length); const { st, prog, pb, list, back, sig } = v;
     const STEP = { info: 'br.aiStInfo', download: 'br.aiStDl', scenes: 'br.aiStScenes', frames: 'br.aiStFrames', sheet: 'br.aiStSheet', llm: 'br.aiStLlm' };
     st.textContent = t('br.aiStart'); st.dataset.kind = 'busy';
     let job;
@@ -844,8 +868,8 @@ function aiTray({ editId, lines, current, onInsert, body }) {
         box.append(icon('warn'), el('div', null)); box.lastChild.append(el('b', null, t('br.aiOffTitle')), el('p', null, errText(new Error(j.error))));
         list.replaceWith(box); back.focus(); return;
       }
-      if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
-      job = j.job; jobId = job.id;
+      if (!r.ok) throw srvErr(j, r.status);
+      job = j.job; v.jobId = job.id;
       while (!['done', 'error', 'cancelled'].includes(job.state)) {
         await new Promise((res) => setTimeout(res, 600));
         if (sig.aborted) return;
@@ -854,10 +878,17 @@ function aiTray({ editId, lines, current, onInsert, body }) {
         const [k, part] = String(job.step || '').split(':');
         st.textContent = STEP[k] ? t(STEP[k], { k: part || '' }) : t('br.aiStart');
       }
-      if (job.state !== 'done') throw new Error(job.error || job.state);
+      if (job.state !== 'done') throw srvErr(job, 0);
     } catch (e) { if (sig.aborted) return; prog.remove(); st.textContent = t('br.aiErr', { e: errText(e) }); st.dataset.kind = 'bad'; return; }
-    jobId = null; prog.remove();
-    const res = job.result;
+    v.jobId = null;
+    const s = { jobId: job.id, res: job.result, nClips: clips.length, states: new Map() };
+    AI_SAVED.set(editId, s);
+    render(v, s);
+  };
+  const render = (v, s) => {
+    const { head, st, prog, list, view } = v;
+    prog.remove();
+    const res = s.res;
     const picks = res.picks || [];
     st.dataset.kind = picks.length ? 'ok' : '';
     st.textContent = picks.length ? t('br.aiFound', { n: picks.length }) + (res.rejected?.length ? ' ' + t('br.aiRejected', { n: res.rejected.length }) : '') : t('br.aiNone');
@@ -865,7 +896,9 @@ function aiTray({ editId, lines, current, onInsert, body }) {
     const all = el('button', 'btn pri sm', null, { type: 'button' }); const allT = el('span'); all.append(icon('check'), allT);
     head.append(all);
     const rows = [];
-    const paintAll = () => { const left = rows.filter((x) => x.state === 'new').length; allT.textContent = t('br.aiTakeAll', { n: left }); all.disabled = !left || rows.some((x) => x.state === 'busy'); };
+    const paintAll = () => { const left = rows.filter((x) => x.state === 'new').length; allT.textContent = t('br.aiTakeAll', { n: left }); all.disabled = !left; };
+    // Nhận lẻ / Nhận tất cả: xếp hàng, tải lần lượt từng đoạn (server chỉ cho 1 lượt tải mỗi bản edit)
+    let queue = Promise.resolve();
     for (const p of picks) {
       const li = el('li', 'br-aipick');
       const th = el('div', 'br-th'); const u = safeUrl(p.thumb); if (u) th.append(el('img', null, null, { src: u, alt: '', loading: 'lazy', decoding: 'async' }));
@@ -875,31 +908,43 @@ function aiTray({ editId, lines, current, onInsert, body }) {
       if (p.why) m.append(el('span', 'br-aiwhy', p.why));
       const act = el('div', 'br-act');
       const take = el('button', 'btn pri sm', null, { type: 'button' }); const takeT = el('span', null, t('br.aiTake')); take.append(icon('check'), takeT);
-      const skip = el('button', 'btn ghost sm', null, { type: 'button' }); skip.append(icon('x'), el('span', null, t('br.aiSkip')));
+      const skip = el('button', 'btn ghost sm', null, { type: 'button' }); const skipT = el('span', null, t('br.aiSkip')); skip.append(icon('x'), skipT);
       const err = el('p', 'br-segerr', null, { role: 'alert' });
       act.append(take, skip); m.append(act, err);
       li.append(th, m); list.append(li);
       const row = { state: 'new' };
-      const set = (s2) => { row.state = s2; li.dataset.state = s2; take.disabled = skip.disabled = s2 !== 'new'; paintAll(); };
-      row.take = async () => {
-        if (row.state !== 'new') return true;
+      const set = (s2) => {
+        row.state = s2; li.dataset.state = s2; take.disabled = s2 !== 'new'; skip.disabled = s2 !== 'new';
+        if (s2 === 'done' || s2 === 'skipped') s.states.set(p.n, s2);
+        paintAll();
+      };
+      const doTake = async () => {
+        if (!view.isConnected) { takeT.textContent = t('br.aiTake'); set('new'); return; }
         set('busy'); err.textContent = ''; takeT.textContent = t('br.fetching');
         try {
-          const item = await takePick(editId, p, { alive: () => view.isConnected, onPct: (x) => { takeT.textContent = t('br.aiTaking', { p: x }); } });
+          const item = await takePick(editId, s.jobId, p, { alive: () => view.isConnected, onPct: (x) => { takeT.textContent = t('br.aiTaking', { p: x }); } });
           const ok = await onInsert({ start: p.at_s, end: Math.round((p.at_s + p.to_s - p.from_s) * 100) / 100, word: String(p.line_text || '').slice(0, 80) }, item);
           if (ok === false) throw new Error(t('br.cantInsert'));
-          takeT.textContent = t('br.inserted'); set('done'); return true;
-        } catch (e) { takeT.textContent = t('br.aiTake'); set('new'); err.textContent = errText(e); return false; }
+          takeT.textContent = t('br.inserted'); set('done');
+        } catch (e) { takeT.textContent = t('br.aiTake'); set('new'); err.textContent = errText(e); }
       };
+      row.take = () => {
+        if (row.state !== 'new') return queue;
+        set('queued'); takeT.textContent = t('br.aiQueued');
+        queue = queue.then(doTake);
+        return queue;
+      };
+      const was = s.states.get(p.n);
+      if (was === 'done') { takeT.textContent = t('br.inserted'); set('done'); } else if (was === 'skipped') { skipT.textContent = t('br.aiSkipped'); set('skipped'); }
       take.addEventListener('click', () => row.take());
-      skip.addEventListener('click', () => { set('skipped'); skip.querySelector('span').textContent = t('br.aiSkipped'); });
+      skip.addEventListener('click', () => { set('skipped'); skipT.textContent = t('br.aiSkipped'); });
       rows.push(row);
     }
-    all.addEventListener('click', async () => { for (const r of rows) { if (!view.isConnected) break; if (r.state === 'new') await r.take(); } });
+    all.addEventListener('click', () => { for (const r of rows) r.take(); });
     paintAll();
   };
-  paint();
-  return { el: bar, check, size: () => sel.size };
+  paint(); paintSaved();
+  return { el: bar, saved: savedBox, check, size: () => sel.size };
 }
 
 // ---- Tìm b-roll: chỗ nên chèn + cảnh cho từng chỗ ----

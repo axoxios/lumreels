@@ -16,7 +16,7 @@
 //   AI chọn đoạn (edit/broll-ai.mjs): POST /api/edits/<id>/broll/ai {clips (≤ 5), lines?, broll?} → 202 việc
 //          (LUMREELS_BROLL_LLM=off / chưa có AI → 409 {llmOff}) · GET /api/broll/ai/jobs/<việc> · POST …/cancel
 //          GET /api/broll/ai/frame/<khoá clip>/<n>.jpg · GET /api/broll/ai/sheet/<khoá clip>/<A-E>.jpg
-//          POST /api/edits/<id>/broll/ai/take {clip, from, to} → cảnh miễn phí / cảnh trong kho (cắt thành cảnh mới): 200 mục b-roll;
+//          POST /api/edits/<id>/broll/ai/take {job, n} (đúng đề xuất số n của lô AI đã xong cho edit này) → cảnh miễn phí / cảnh trong kho (cắt thành cảnh mới): 200 mục b-roll;
 //          YouTube: 202 việc tải (yt/jobs). Clip: {kind:'yt', id} | {kind:'stock', provider, id} | {kind:'mine', name}
 // Ghi (POST/PATCH/DELETE) phải qua originOk; khoá không bao giờ trả về/ghi log.
 import fs from 'node:fs';
@@ -36,11 +36,12 @@ import { searchStock, thumbFile, fetchStock, providersReady, fixtureOn, PROVIDER
 import { brollKeyHints, saveBrollKey, removeBrollKey } from '../generator/user-key.mjs';
 import { ytInfo, ytThumb, startYtJob, ytJob, cancelYtJob, ytFixture, ytSearch } from './broll-yt.mjs';
 import { ytdlpStatus, ytdlpInstallState } from './ytdlp.mjs';
-import { checkClips, cleanLines, startAiJob, aiJob, cancelAiJob, aiDir, CLIP_KEY_RE, checkTake, takeStock, takeYt, takeMine, fakeAiAnswer, aiFixture } from './broll-ai.mjs';
+import { checkClips, cleanLines, startAiJob, aiJob, cancelAiJob, aiDir, CLIP_KEY_RE, checkTake, takeStock, takeYt, takeMine, pruneAiCache, fakeAiAnswer, aiFixture } from './broll-ai.mjs';
 import { manualView } from './manual.mjs';
 
 const orientationOf = (r) => { const d = dimsOf(r); return d.width < d.height ? 'portrait' : d.width > d.height ? 'landscape' : 'square'; };
 const httpErr = (code, msg) => Object.assign(new Error(msg), { code });
+let aiCachePruned = false;
 let libUploading = 0; // tối đa 2 file tải lên cùng lúc
 const fetching = new Set(); // edit đang tải cảnh
 
@@ -96,6 +97,8 @@ const AiBody = z.object({
 /** Trả true nếu đã xử lý route. */
 export async function handleBrollRoute(req, res, p, url, { send, readBody, serveFile, allowedHosts }) {
   const get = req.method === 'GET' || req.method === 'HEAD';
+  // khởi động (lần gọi đầu): dọn cache AI cũ hơn 14 ngày + thư mục rỗng
+  if (!aiCachePruned) { aiCachePruned = true; try { pruneAiCache(); } catch { /* bỏ qua */ } }
   // ---- file tĩnh ----
   let m = /^\/broll-lib\/files\/([^/]{1,80})$/.exec(p);
   if (m) { if (get && LIB_NAME_RE.test(m[1])) serveFile(req, res, libDir(), m[1]); else send(res, 404, { error: 'không thấy file' }); return true; }
@@ -241,7 +244,7 @@ export async function handleBrollRoute(req, res, p, url, { send, readBody, serve
       if (!edl) throw httpErr(409, 'edit này chưa dựng xong lần đầu');
       const body = await readBody(req, 512 * 1024).catch(() => { throw httpErr(400, 'JSON không hợp lệ'); });
       if (m[2]) {
-        const tk = checkTake(body.clip, body.from, body.to);
+        const tk = checkTake(id, body.job, body.n);
         if (tk.ref.kind === 'mine') {
           const it = await takeMine(tk);
           send(res, 200, { item: { source: 'mine', file: it.name, url: it.url, thumb: it.thumb, credit: null, kind: 'video', duration: it.duration } });
@@ -311,7 +314,7 @@ export async function handleBrollRoute(req, res, p, url, { send, readBody, serve
     const code = Number.isInteger(e.code) && e.code >= 400 && e.code < 600 ? e.code : 500;
     if (res.headersSent) { res.destroy(); return true; }
     if (code === 413 || code === 415) sendAndClose(res, req, send, code, { error: e.message });
-    else send(res, code, { error: e.message });
+    else send(res, code, { error: e.message, ...(e.errKey ? { errKey: e.errKey } : {}) });
   }
   return true;
 }
