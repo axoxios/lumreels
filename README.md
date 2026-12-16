@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 160+ visual styles, with new styles added every week.<br>
+  <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 160+ visual styles.<br>
   No stock footage and no drag-and-drop templates. The AI reads a written description of the style and <b>codes a brand-new HTML/SVG/WebGL scene</b> for your content. Then it renders an MP4 with music, sound effects and an English or Vietnamese voice-over.
 </p>
 
@@ -21,6 +21,8 @@
   <img src="docs/img/readme/demo.webp" alt="Six videos made with LumReels: black hole, ten materials, risograph poster, nacre desert, PS1 low-poly game, long-exposure light trails" width="100%">
   <br><sub>Black hole · Ten materials · Risograph poster · Nacre desert · PS1 low-poly game · Long-exposure light trails</sub>
 </p>
+
+<p align="center"><b>Quick start (Windows):</b> 1. Download <a href="https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip"><code>LumReels-Setup.zip</code></a> · 2. Extract it and double-click <code>LumReels-Setup.cmd</code> · 3. Open LumReels, paste an Anthropic key or use Claude Code or a local model, and make your first video.</p>
 
 ---
 
@@ -84,7 +86,7 @@ npm start        # opens http://127.0.0.1:4400
 
 `npm start` checks GitHub for a newer version first and offers to update (`git pull` + `npm install` when dependencies changed). The UI also shows a banner when an update is available. Skip with `LUMREELS_SKIP_UPDATE=1`, auto-accept with `LUMREELS_AUTO_UPDATE=1`.
 
-Pick a style, type your content, choose length, music and voice, then hit **Create video**. The web UI is in Vietnamese for now; the API, CLI and MCP tools work with content in any language.
+Pick a style, type your content, choose length, music and voice, then hit **Build video**. The web UI is in English and Vietnamese: it follows your browser language, and the **EN / VI** switch in the top-right corner changes it. The API, CLI and MCP tools work with content in any language.
 
 <p align="center"><img src="docs/img/ui-luoi-mau.png" alt="LumReels UI: style grid on the left; content, length and audio on the right" width="88%"></p>
 
@@ -123,7 +125,34 @@ pip install vieneu             # Vietnamese voices, runs locally
 pip install edge-tts           # online fallback for both
 ```
 
-## Connect an AI agent
+## Try it with your agent
+
+LumReels ships an MCP server (stdio) at `mcp/server.mjs`. With the Windows installer it lives in `%LOCALAPPDATA%\LumReels\app\mcp\server.mjs`; with a manual install, use the folder you cloned.
+
+**Claude Code**
+
+```bash
+claude mcp add --scope user lumreels -- node /path/to/lumreels/mcp/server.mjs
+claude mcp list    # lumreels should show as Connected
+```
+
+**Codex CLI**
+
+```bash
+codex mcp add lumreels -- node /path/to/lumreels/mcp/server.mjs
+```
+
+or add it to `~/.codex/config.toml` yourself:
+
+```toml
+[mcp_servers.lumreels]
+command = "node"
+args = ["/path/to/lumreels/mcp/server.mjs"]
+startup_timeout_sec = 30
+tool_timeout_sec = 180
+```
+
+**Claude Desktop or any other MCP client**
 
 ```jsonc
 // claude_desktop_config.json, .mcp.json, or any MCP client config
