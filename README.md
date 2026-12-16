@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 160+ visual styles, with new styles added every week.<br>
+  <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 160+ visual styles.<br>
   No stock footage and no drag-and-drop templates. The AI reads a written description of the style and <b>codes a brand-new HTML/SVG/WebGL scene</b> for your content. Then it renders an MP4 with music, sound effects and an English or Vietnamese voice-over.
 </p>
 
@@ -86,7 +86,7 @@ npm start        # opens http://127.0.0.1:4400
 
 `npm start` checks GitHub for a newer version first and offers to update (`git pull` + `npm install` when dependencies changed). The UI also shows a banner when an update is available. Skip with `LUMREELS_SKIP_UPDATE=1`, auto-accept with `LUMREELS_AUTO_UPDATE=1`.
 
-Pick a style, type your content, choose length, music and voice, then hit **Build video**. The web UI is in English and Vietnamese: it follows your browser language, and the **EN / VI** switch in the top-right corner changes it. Style names and descriptions in the gallery are still in Vietnamese. The API, CLI and MCP tools work with content in any language.
+Pick a style, type your content, choose length, music and voice, then hit **Build video**. The web UI is in English and Vietnamese: it follows your browser language, and the **EN / VI** switch in the top-right corner changes it. The API, CLI and MCP tools work with content in any language.
 
 <p align="center"><img src="docs/img/ui-luoi-mau.png" alt="LumReels UI: style grid on the left; content, length and audio on the right" width="88%"></p>
 

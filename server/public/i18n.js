@@ -1,4 +1,4 @@
-// Ngôn ngữ giao diện VI / EN. Chỉ dịch chữ giao diện; tên mẫu, nội dung người dùng, lỗi server giữ nguyên.
+// Ngôn ngữ giao diện VI / EN. Chỉ dịch chữ giao diện; nội dung người dùng, lỗi server giữ nguyên. Tên/mô tả mẫu gốc lấy name_en/blurb_en trong catalog.json (app.js).
 // HTML: data-i18n (textContent), data-i18n-placeholder, data-i18n-aria (aria-label).
 // JS: window.I18N.t(key, vars) · I18N.lang · I18N.set('vi'|'en') · I18N.srv(chuỗi server) · sự kiện window 'lumreels:lang'.
 // Giá trị trong bảng là chuỗi (thay {tên}) hoặc hàm (vars) => chuỗi (dùng cho số nhiều).

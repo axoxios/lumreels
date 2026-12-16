@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 160 mẫu phong cách (mỗi tuần thêm mẫu mới).<br>
+  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 160 mẫu phong cách.<br>
   Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt hoặc tiếng Anh.
 </p>
 
@@ -86,7 +86,7 @@ npm start        # mở http://127.0.0.1:4400
 
 `npm start` kiểm bản mới trên GitHub trước và hỏi có cập nhật không (`git pull`, tự `npm install` nếu thư viện đổi). Giao diện cũng hiện thông báo khi có bản mới. Bỏ qua: `LUMREELS_SKIP_UPDATE=1`; tự đồng ý: `LUMREELS_AUTO_UPDATE=1`.
 
-Chọn mẫu → gõ nội dung → chọn thời lượng, nhạc, giọng → **Tạo video**. Giao diện có tiếng Việt và tiếng Anh: tự theo ngôn ngữ trình duyệt, đổi bằng nút **VI / EN** ở góc trên bên phải. Tên và mô tả mẫu trong thư viện vẫn là tiếng Việt.
+Chọn mẫu → gõ nội dung → chọn thời lượng, nhạc, giọng → **Tạo video**. Giao diện có tiếng Việt và tiếng Anh: tự theo ngôn ngữ trình duyệt, đổi bằng nút **VI / EN** ở góc trên bên phải.
 
 <p align="center"><img src="docs/img/ui-luoi-mau.png" alt="Giao diện LumReels: lưới mẫu bên trái, nội dung, thời lượng và âm thanh bên phải" width="88%"></p>
 
