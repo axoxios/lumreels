@@ -13,6 +13,10 @@
 //          GET /api/broll/yt/search?q=&cc=1|0 (tìm ngay trong app, ≤ 20 video, mặc định chỉ Creative Commons)
 //          GET /api/broll/yt/thumb/<id>.jpg · POST /api/broll/yt/fetch {url, from, to} → 202 việc
 //          GET /api/broll/yt/jobs/<việc> · POST /api/broll/yt/jobs/<việc>/cancel   (cài yt-dlp: POST /api/long-ytdlp)
+//   AI chọn đoạn (edit/broll-ai.mjs): POST /api/edits/<id>/broll/ai {clips (≤ 5), lines?, broll?} → 202 việc
+//          (LUMREELS_BROLL_LLM=off / chưa có AI → 409 {llmOff}) · GET /api/broll/ai/jobs/<việc> · POST …/cancel
+//          GET /api/broll/ai/frame/<khoá clip>/<n>.jpg · GET /api/broll/ai/sheet/<khoá clip>/<A-E>.jpg
+//          POST /api/edits/<id>/broll/ai/take {clip, from, to} → cảnh miễn phí: 200 mục b-roll; YouTube: 202 việc tải (yt/jobs)
 // Ghi (POST/PATCH/DELETE) phải qua originOk; khoá không bao giờ trả về/ghi log.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +35,8 @@ import { searchStock, thumbFile, fetchStock, providersReady, fixtureOn, PROVIDER
 import { brollKeyHints, saveBrollKey, removeBrollKey } from '../generator/user-key.mjs';
 import { ytInfo, ytThumb, startYtJob, ytJob, cancelYtJob, ytFixture, ytSearch } from './broll-yt.mjs';
 import { ytdlpStatus, ytdlpInstallState } from './ytdlp.mjs';
+import { checkClips, cleanLines, startAiJob, aiJob, cancelAiJob, aiDir, CLIP_KEY_RE, checkTake, takeStock, takeYt, fakeAiAnswer, aiFixture } from './broll-ai.mjs';
+import { manualView } from './manual.mjs';
 
 const orientationOf = (r) => { const d = dimsOf(r); return d.width < d.height ? 'portrait' : d.width > d.height ? 'landscape' : 'square'; };
 const httpErr = (code, msg) => Object.assign(new Error(msg), { code });
@@ -67,6 +73,24 @@ async function llmForSpots() {
   if (!textEngine()) return null;
   return async (prompt) => (await callText(prompt, { log: () => {}, maxTokens: 1500, timeoutMs: 120e3 })).text;
 }
+
+/**
+ * Đường gọi AI có ảnh cho "AI chọn đoạn": cùng lớp với llmForSpots (API key / Claude Code / tắt). Trả {llm, engine} hoặc
+ * {off: lời báo} khi tắt / chưa có AI (UI báo rõ, không lỗi im lặng). Giả lập: câu trả lời AI giả (vẫn qua bước kiểm).
+ */
+async function llmForPicks() {
+  if (process.env.LUMREELS_BROLL_LLM === 'off') return { off: 'AI chọn cảnh đang tắt (LUMREELS_BROLL_LLM=off): bỏ biến này rồi mở lại app để dùng "AI chọn đoạn".' };
+  if (aiFixture()) return { engine: 'fixture', llm: async (_blocks, ctx) => fakeAiAnswer(ctx) };
+  const { visionEngine, textEngine, callVision } = await import('./llm-text.mjs');
+  const eng = visionEngine();
+  if (!eng) return { off: textEngine() ? 'Nhà cung cấp AI đang chọn không đọc được ảnh: chọn nhà có vision trong "Kiểm tra máy", hoặc cài Claude Code.' : 'Chưa cấu hình AI: mở "Kiểm tra máy" để dán khoá API, hoặc cài và đăng nhập Claude Code.' };
+  return { engine: eng, llm: async (blocks) => (await callVision(blocks, { log: () => {} })).text };
+}
+const AiBody = z.object({
+  clips: z.array(z.object({ kind: z.enum(['yt', 'stock']), id: z.string().max(20), provider: z.enum(['pexels', 'pixabay']).optional(), title: z.string().max(300).optional() }).strict()).max(20),
+  lines: z.array(z.object({ start: z.number().finite().min(0).max(36000), end: z.number().finite().min(0).max(36000), text: z.string().max(400) }).passthrough()).max(2000).optional(),
+  broll: z.unknown().optional(),
+}).strict();
 
 /** Trả true nếu đã xử lý route. */
 export async function handleBrollRoute(req, res, p, url, { send, readBody, serveFile, allowedHosts }) {
@@ -141,7 +165,7 @@ export async function handleBrollRoute(req, res, p, url, { send, readBody, serve
     if (m && req.method === 'DELETE') { removeBrollKey(m[1]); send(res, 200, { keys: brollKeyHints(), providers: providersReady() }); return true; }
 
     // ---- tìm cảnh miễn phí ----
-    if ((p === '/api/broll/search' || p.startsWith('/api/broll/thumb/') || p.startsWith('/api/broll/yt/')) && get && crossSite(req, allowedHosts)) { send(res, 403, { error: 'chỉ gọi được từ trang LumReels trên máy này' }); return true; }
+    if ((p === '/api/broll/search' || p.startsWith('/api/broll/thumb/') || p.startsWith('/api/broll/yt/') || p.startsWith('/api/broll/ai/')) && get && crossSite(req, allowedHosts)) { send(res, 403, { error: 'chỉ gọi được từ trang LumReels trên máy này' }); return true; }
     if (p === '/api/broll/search' && req.method === 'GET') {
       if (!providersReady().length) { send(res, 412, { error: 'chưa có khoá Pexels hoặc Pixabay', needKey: true }); return true; }
       const ratio = url.searchParams.get('ratio') || '9:16';
@@ -191,7 +215,61 @@ export async function handleBrollRoute(req, res, p, url, { send, readBody, serve
       if (m[2] && req.method === 'POST') { const j = cancelYtJob(m[1]); if (!j) throw httpErr(404, 'không thấy việc tải này'); send(res, 200, { job: j }); return true; }
     }
 
+    // ---- AI chọn đoạn: việc, khung, contact sheet ----
+    m = /^\/api\/broll\/ai\/jobs\/([0-9a-f]{12})(\/cancel)?$/.exec(p);
+    if (m) {
+      if (!m[2] && get) { const j = aiJob(m[1]); if (!j) throw httpErr(404, 'không thấy việc này'); send(res, 200, { job: j }); return true; }
+      if (m[2] && req.method === 'POST') { const j = cancelAiJob(m[1]); if (!j) throw httpErr(404, 'không thấy việc này'); send(res, 200, { job: j }); return true; }
+    }
+    m = /^\/api\/broll\/ai\/(frame|sheet)\/([\w-]{4,40})\/(\d{1,3}|[A-E])\.jpg$/.exec(p);
+    if (m && get) {
+      if (!CLIP_KEY_RE.test(m[2])) throw httpErr(404, 'không có ảnh');
+      const name = m[1] === 'frame' ? (/^\d+$/.test(m[3]) ? `f${String(Number(m[3])).padStart(3, '0')}.jpg` : null) : (/^[A-E]$/.test(m[3]) ? `sheet-${m[3]}.jpg` : null);
+      if (!name || !fs.existsSync(path.join(aiDir(m[2]), name))) throw httpErr(404, 'không có ảnh');
+      serveFile(req, res, aiDir(m[2]), name);
+      return true;
+    }
+
     // ---- theo 1 bản edit ----
+    m = /^\/api\/edits\/([\w-]{1,80})\/broll\/ai(\/take)?$/.exec(p);
+    if (m && req.method === 'POST') {
+      const id = m[1];
+      if (!ID_RE.test(id) || !readEditJob(id)) throw httpErr(404, 'không thấy edit ' + id);
+      const dir = editDir(id);
+      let edl = null; try { edl = JSON.parse(fs.readFileSync(path.join(dir, 'edl.json'), 'utf8')); } catch { /* chưa có */ }
+      if (!edl) throw httpErr(409, 'edit này chưa dựng xong lần đầu');
+      const body = await readBody(req, 512 * 1024).catch(() => { throw httpErr(400, 'JSON không hợp lệ'); });
+      if (m[2]) {
+        const tk = checkTake(body.clip, body.from, body.to);
+        if (tk.ref.kind === 'yt') {
+          if (!aiFixture()) { const st = ytdlpStatus(); if (!st.installed || !st.ok) { send(res, 412, { error: 'chưa cài yt-dlp: bấm "Cài yt-dlp"', needYtdlp: true, ytdlp: st }); return true; } }
+          send(res, 202, { job: takeYt(tk) });
+          return true;
+        }
+        if (fetching.has(id)) throw httpErr(429, 'đang tải 1 cảnh khác cho bản này, chờ chút');
+        fetching.add(id);
+        try {
+          const got = await takeStock(dir, tk, { orientation: orientationOf(edl.output?.ratio || '9:16') });
+          const st = fs.statSync(got.file);
+          send(res, 200, { item: {
+            file: got.name, source: got.source, credit: got.credit, duration: got.duration, kind: 'video',
+            url: `/edits/${id}/broll/${got.name}?v=${Math.round(st.mtimeMs)}`,
+            thumb: fs.existsSync(got.file.replace(/\.mp4$/, '.jpg')) ? `/edits/${id}/broll/${got.name.replace(/\.mp4$/, '.jpg')}?v=${Math.round(st.mtimeMs)}` : null,
+          } });
+        } finally { fetching.delete(id); }
+        return true;
+      }
+      const pb = AiBody.safeParse(body);
+      if (!pb.success) throw httpErr(400, 'dữ liệu gửi lên không hợp lệ: ' + pb.error.issues[0].message);
+      const refs = checkClips(pb.data.clips);
+      const ai = await llmForPicks();
+      if (ai.off) { send(res, 409, { error: ai.off, llmOff: true }); return true; }
+      const taken = await withFrame(edl, () => currentBroll(body.broll, edl, dir)) || [];
+      const view = await withFrame(edl, () => ({ duration: outputDuration(timelineOf(edl)), lines: manualView(edl, {}).captions.lines }));
+      const lines = cleanLines(pb.data.lines || view.lines);
+      send(res, 202, { job: startAiJob({ editId: id, refs, lines, duration: view.duration, taken }, { llm: ai.llm, engine: ai.engine }) });
+      return true;
+    }
     m = /^\/api\/edits\/([\w-]{1,80})\/broll\/(suggest|fetch)$/.exec(p);
     if (m && req.method === 'POST') {
       const id = m[1];

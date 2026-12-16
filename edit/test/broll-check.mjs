@@ -438,6 +438,144 @@ const up = async (file, name, headers = {}) => {
   const rsp = await fetch(base + '/api/broll/yt/search?q=bunny', { method: 'POST', headers: { Origin: 'https://evil.example' } });
   check(rsp.status === 403, `POST từ Origin lạ → 403 (${rsp.status})`);
 }
+// ---- AI chọn đoạn: dò cảnh, contact sheet, kiểm JSON AI, giới hạn clip, đường giả lập từ đầu tới chèn timeline -------
+{
+  const A = await import('../broll-ai.mjs');
+  const r2n = (x) => Math.round(x * 100) / 100;
+  // chọn khung (thuần)
+  check(JSON.stringify(A.parseSceneTimes('[Parsed_showinfo_2] n:0 pts:150 pts_time:5.005 duration\n x pts_time:10.01 y\n pts_time:5.005')) === '[5.005,10.01]', 'parseSceneTimes: đọc pts_time từ showinfo, bỏ trùng, sắp xếp');
+  const ft = A.pickFrameTimes([5, 5.6, 6.1, 12, 30], 40);
+  const gaps = ft.slice(1).map((x, i) => x - ft[i]);
+  check(ft[0] === 0.5 && ft.includes(5.25) && !ft.includes(5.85) && ft.includes(12.25), `khung: khung đầu + ngay sau đổi cảnh, đổi cảnh dày < 2 s thì gộp (${ft.join(',')})`);
+  check(gaps.every((g) => g >= 2 - 1e-6 && g <= 4 + 1e-6), `khung: cách nhau 2–4 s (${gaps.map((g) => g.toFixed(1)).join(',')})`);
+  const long = A.pickFrameTimes(Array.from({ length: 120 }, (_, i) => 3 + i * 4.9), 600);
+  check(long.length <= A.MAX_FRAMES && long.length >= 30 && long.at(-1) > 500 && long.every((x, i) => !i || x > long[i - 1]), `clip 10 phút: trần ${A.MAX_FRAMES} khung, rải đều cả clip (${long.length} khung, cuối ${long.at(-1)} s)`);
+  const short = A.pickFrameTimes([], 4);
+  check(short.length === A.MIN_FRAMES && short.every((x) => x > 0 && x < 4), `clip 4 s không đổi cảnh: sàn ${A.MIN_FRAMES} khung (${short.join(',')})`);
+  check(A.pickFrameTimes([], 0).length === 0 && A.pickFrameTimes([], 1).length === 1, 'clip rỗng → 0 khung; clip 1 s → 1 khung');
+  // ffmpeg thật: clip 6 đoạn × 5 s → dò đổi cảnh, lấy khung, ghép sheet
+  const vd = path.join(tmp, 'ai-scenes'); fs.mkdirSync(vd, { recursive: true });
+  const six = path.join(vd, 'six.mp4');
+  const segIn = []; const segL = [];
+  ['testsrc2', 'smptebars', 'mandelbrot', 'rgbtestsrc', 'color=c=0x076b87', 'color=c=0xfce802'].forEach((s, k) => { segIn.push('-t', '5', '-f', 'lavfi', '-i', `${s}${s.startsWith('color') ? ':' : '='}s=640x360:r=30`); segL.push(`[${k}:v]`); });
+  await ff([...segIn, '-filter_complex', `${segL.join('')}concat=n=6:v=1:a=0,format=yuv420p[v]`, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', six]);
+  const cuts = await A.detectScenes(six, 30);
+  check(cuts.length >= 4 && cuts.length <= 8 && [5, 10, 15, 20, 25].filter((c) => cuts.some((x) => Math.abs(x - c) < 0.2)).length >= 4, `dò đổi cảnh (select gt(scene,0.3)): thấy các mốc 5/10/15/20/25 s (${cuts.map((x) => x.toFixed(2)).join(',')})`);
+  const times = A.pickFrameTimes(cuts, 30);
+  const n = await A.extractFrames(six, times, vd);
+  check(n === times.length && fs.existsSync(path.join(vd, 'f001.jpg')) && fs.existsSync(path.join(vd, `f${String(n).padStart(3, '0')}.jpg`)), `lấy ${n}/${times.length} khung trong 1 lần đọc: tiles.rgb + ảnh nhỏ f001…`);
+  const tiles = fs.readFileSync(path.join(vd, 'tiles.rgb'));
+  const sh = A.composeSheet(tiles, times, 'B');
+  const L = A.sheetLayout(n);
+  check(sh.W === L.W && sh.H === L.H && sh.rgb.length === sh.W * sh.H * 3 && sh.W === Math.min(n, A.SHEET_COLS) * A.TILE.w, `contact sheet ${sh.W}×${sh.H} (${L.cols} cột × ${L.rows} hàng)`);
+  const at = (x, y) => [...sh.rgb.subarray((y * sh.W + x) * 3, (y * sh.W + x) * 3 + 3)];
+  let yellow = 0; for (let y = A.SHEET_HEAD; y < A.SHEET_HEAD + 20; y++) for (let x = 0; x < 100; x++) { const [r, g, b] = at(x, y); if (r === 255 && g === 232 && b === 0) yellow++; }
+  check(yellow > 50 && at(1, 1).join() === '7,107,135', `nhãn mã khung + mốc giờ vẽ trên ô (${yellow} điểm vàng), dải đầu "CLIP B" màu teal`);
+  const jpg = await A.encodeJpeg(sh, path.join(vd, 'sheet.jpg'));
+  const pj = JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'json', jpg], { timeoutMs: 30e3 })).out);
+  check(pj.streams[0].width === sh.W && pj.streams[0].height === sh.H, 'contact sheet ra JPEG đúng kích thước');
+  // giới hạn clip
+  const yt = (id) => ({ kind: 'yt', id });
+  check(throwsCode(() => A.checkClips(Array.from({ length: 6 }, (_, i) => yt(`abcdefghij${i}`))), 400), `tích 6 clip → 400 (tối đa ${A.AI_MAX_CLIPS})`);
+  check(A.checkClips([yt('aqz-KE-bpKQ'), yt('aqz-KE-bpKQ'), { kind: 'stock', provider: 'pexels', id: '12' }]).length === 2, 'clip trùng → gộp');
+  check(throwsCode(() => A.checkClips([yt('../../x')]), 400) && throwsCode(() => A.checkClips([{ kind: 'stock', provider: 'evil', id: '1' }]), 400) && throwsCode(() => A.checkClips([]), 400), 'id lạ / nguồn lạ / rỗng → 400');
+  // kiểm JSON AI
+  const lines = [{ start: 0, end: 2, text: 'mở đầu' }, { start: 2, end: 5, text: 'ly cà phê sữa đá' }, { start: 5, end: 9, text: 'phố đêm Sài Gòn' }, { start: 9, end: 12, text: 'kết' }];
+  const clips = [{ key: 'yt-aqz-KE-bpKQ', label: 'A', analyzed: 30 }, { key: 'pexels-12', label: 'B', analyzed: 4 }];
+  const ctx = { clips, lines, duration: 12, taken: [{ start: 10, end: 11.5 }] };
+  const ok1 = { line_idx: 1, at_s: 2.1, clip_id: 'A', from_s: 10, to_s: 13, why: 'ly cà phê' };
+  const bad = [
+    { line_idx: 2, at_s: 5.2, clip_id: 'A', from_s: 0, to_s: 10, why: 'dài 10 s' },
+    { line_idx: 2, at_s: 5.2, clip_id: 'A', from_s: 0, to_s: 1, why: 'ngắn 1 s' },
+    { line_idx: 2, at_s: 5.2, clip_id: 'C', from_s: 0, to_s: 3, why: 'clip không có' },
+    { line_idx: 9, at_s: 5.2, clip_id: 'A', from_s: 0, to_s: 3, why: 'câu không có' },
+    { line_idx: 2, at_s: 1.0, clip_id: 'A', from_s: 0, to_s: 3, why: 'ngoài câu' },
+    { line_idx: 2, at_s: 5.2, clip_id: 'B', from_s: 2, to_s: 5, why: 'vượt clip 4 s' },
+    { line_idx: 1, at_s: 4.5, clip_id: 'A', from_s: 0, to_s: 3, why: 'chồng đề xuất trước' },
+    { line_idx: 3, at_s: 9.2, clip_id: 'A', from_s: 0, to_s: 2, why: 'chồng b-roll có sẵn' },
+    { line_idx: 3, at_s: 11.9, clip_id: 'A', from_s: 0, to_s: 2, why: 'vượt cuối video' },
+  ];
+  const ok2 = { line_idx: 2, at_s: '5.5', clip_id: 'pexels-12', from_s: 0.5, to_s: 3.5, why: 'phố\u0000 đêm' };
+  const pr = A.parseAiPicks('Đây:\n```json\n' + JSON.stringify({ picks: [ok1, ...bad, ok2] }) + '\n```', ctx);
+  check(pr.picks.length === 2 && pr.picks[0].clip_id === 'yt-aqz-KE-bpKQ' && pr.picks[0].clip_label === 'A' && pr.picks[1].at_s === 5.5 && pr.picks[1].clip_id === 'pexels-12' && pr.picks[1].why === 'phố đêm', `JSON AI: giữ 2 đề xuất đúng (chữ cái/khoá clip, số dạng chuỗi, lọc ký tự điều khiển) (${JSON.stringify(pr.picks)})`);
+  check(pr.rejected.length === bad.length, `JSON AI: loại ${pr.rejected.length}/${bad.length} đoạn sai: ${pr.rejected.map((x) => x.why).join(' | ')}`);
+  check(A.parseAiPicks('[' + JSON.stringify(ok1) + ']', ctx).picks.length === 1, 'JSON AI: nhận cả mảng trần');
+  check(!!A.parseAiPicks('xin lỗi, tôi không xem được ảnh', ctx).error && A.parseAiPicks('{"x":1}', ctx).error === 'JSON thiếu "picks"', 'JSON AI hỏng / thiếu picks → báo lỗi, không đề xuất');
+  check(A.parseAiPicks(JSON.stringify({ picks: Array.from({ length: 20 }, (_, i) => ({ line_idx: 1, at_s: 2 + i * 0.01, clip_id: 'A', from_s: 0, to_s: 2 })) }), { ...ctx, lines: [lines[0], { start: 0, end: 200, text: 'dài' }], duration: 300 }).picks.length === 1, 'đề xuất chồng nhau trên timeline → chỉ giữ 1');
+  const pp = A.aiPrompt({ clips: clips.map((c) => ({ ...c, title: 't', duration: c.analyzed, times: [0.5, 3] })), lines, duration: 12, taken: ctx.taken });
+  check(/A1=0\.5s/.test(pp) && /\[2\.0–5\.0\] ly cà phê/.test(pp) && /10\.0–11\.5/.test(pp) && /"picks"/.test(pp), 'prompt: mã khung + mốc, câu có thời điểm, b-roll đã có, mẫu JSON');
+  check(A.previewArgs('https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'o.%(ext)s', { cut: A.YT_PREVIEW_MAX }).join(' ').includes(`--download-sections *0-${A.YT_PREVIEW_MAX}`) && /height<=360/.test(A.previewArgs('https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'o')[1]) && throwsCode(() => A.previewArgs('-x', 'o'), 400), `bản xem trước YouTube: ≤ 360p, chỉ ${A.YT_PREVIEW_MAX / 60} phút đầu khi video dài, không nhận cờ`);
+  check(A.smallestFile({ files: [{ w: 1920, h: 1080, link: 'a' }, { w: 640, h: 360, link: 'b' }, { w: 1280, h: 720, link: 'c' }] }).link === 'b', 'cảnh miễn phí: bản xem trước dùng file nhỏ nhất');
+
+  // REST giả lập: tích 1 YouTube + 1 cảnh miễn phí → AI (giả) → đề xuất → Nhận → chèn timeline
+  const { editDir } = await import('../jobs.mjs');
+  const eid = 'zz-broll-ai-' + process.pid; const edir = editDir(eid);
+  const post = (p, body, headers = {}) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  try {
+    fs.mkdirSync(edir, { recursive: true });
+    fs.writeFileSync(path.join(edir, 'job.json'), JSON.stringify({ id: eid, status: 'done' }));
+    fs.writeFileSync(path.join(edir, 'edl.json'), JSON.stringify(edl));
+    const ys = await fetch(base + '/api/broll/yt/search?q=' + encodeURIComponent('cà phê')).then((r) => r.json());
+    const ss = await fetch(base + '/api/broll/search?q=coffee&ratio=9:16').then((r) => r.json());
+    const sel = [{ kind: 'yt', id: ys.results[0].id, title: ys.results[0].title }, { kind: 'stock', provider: ss.results[0].provider, id: ss.results[0].id }];
+    const off = await post(`/api/edits/${eid}/broll/ai`, { clips: sel });
+    const offj = await off.json();
+    check(off.status === 409 && offj.llmOff === true && /LUMREELS_BROLL_LLM=off/.test(offj.error), `LLM tắt → 409 + lời báo rõ cho UI (${offj.error})`);
+    process.env.LUMREELS_BROLL_LLM = '';
+    const six6 = await post(`/api/edits/${eid}/broll/ai`, { clips: Array.from({ length: 6 }, (_, i) => ({ kind: 'yt', id: `abcdefghij${i}` })) });
+    check(six6.status === 400 && /tối đa 5 clip/.test((await six6.json()).error), 'REST: tích 6 clip → 400 lời thường');
+    const xo = await post(`/api/edits/${eid}/broll/ai`, { clips: sel }, { Origin: 'http://evil.example' });
+    check(xo.status === 403, `REST: Origin lạ → 403 (${xo.status})`);
+    const run1 = async () => {
+      const r = await post(`/api/edits/${eid}/broll/ai`, { clips: sel, broll: [] }); const j0 = await r.json();
+      if (r.status !== 202) return { status: r.status, err: j0.error };
+      let j = j0.job; const t0 = Date.now();
+      while (!['done', 'error', 'cancelled'].includes(j.state) && Date.now() - t0 < 120e3) { await new Promise((res) => setTimeout(res, 200)); j = (await (await fetch(base + `/api/broll/ai/jobs/${j0.job.id}`)).json()).job; }
+      return { status: r.status, job: j, ms: Date.now() - t0 };
+    };
+    const r1 = await run1();
+    const res1 = r1.job?.result || {};
+    check(r1.status === 202 && r1.job.state === 'done' && res1.engine === 'fixture', `AI chọn đoạn (giả lập): 202 → việc xong (${r1.status} ${r1.job?.state} ${r1.job?.error || r1.err || ''})`);
+    check(res1.clips?.length === 2 && res1.clips[0].label === 'A' && res1.clips[0].frames >= 6 && res1.clips[1].frames >= 3, `phân tích 2 clip: YouTube ${res1.clips?.[0]?.frames} khung, cảnh miễn phí ${res1.clips?.[1]?.frames} khung`);
+    check(res1.picks?.length >= 2 && res1.rejected?.length >= 1 && res1.picks.every((p) => p.line_text && p.to_s - p.from_s >= 2 && p.to_s - p.from_s <= 6 && p.thumb.startsWith('/api/broll/ai/frame/')), `đề xuất: ${res1.picks?.length} đoạn hợp lệ (câu thoại, 2–6 s, ảnh khung), ${res1.rejected?.length} đoạn sai bị loại`);
+    const spans = (res1.picks || []).map((p) => [p.at_s, p.at_s + p.to_s - p.from_s]);
+    check(spans.every(([a, b], i) => !i || a >= spans[i - 1][1] - 1e-6), 'đề xuất không chồng nhau trên timeline');
+    const fr = await fetch(base + res1.picks[0].thumb); const sht = await fetch(base + res1.clips[0].sheet);
+    check(fr.status === 200 && sht.status === 200 && (await fetch(base + res1.picks[0].thumb, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status === 403, 'ảnh khung + contact sheet phục vụ được, trang khác gọi → 403');
+    check((await fetch(base + '/api/broll/ai/frame/yt-..%2F..%2Fx/1.jpg')).status === 404 && (await fetch(base + '/api/broll/ai/frame/evil-1/1.jpg')).status === 404, 'ảnh khung: khoá lạ / đường dẫn → 404');
+    const fj = path.join(B.cacheDir(), 'ai', res1.clips[0].key, 'frames.json');
+    const m0 = fs.statSync(fj).mtimeMs;
+    const r2b = await run1();
+    check(r2b.job?.state === 'done' && fs.statSync(fj).mtimeMs === m0 && !fs.readdirSync(path.dirname(fj)).some((f) => f.startsWith('preview.')), `chạy lại cùng clip: dùng cache theo id (không tải/dò lại, ${r2b.ms} ms), không giữ bản xem trước`);
+    // Nhận: cảnh miễn phí → tải + cắt đúng đoạn; YouTube → việc tải đoạn bản nét vào kho
+    const pS = res1.picks.find((p) => p.clip_id.startsWith('pexels-') || p.clip_id.startsWith('pixabay-'));
+    const pY = res1.picks.find((p) => p.clip_id.startsWith('yt-'));
+    const tS = await post(`/api/edits/${eid}/broll/ai/take`, { clip: pS.clip_id, from: pS.from_s, to: pS.to_s }); const tSj = await tS.json();
+    const cutMeta = tSj.item ? JSON.parse(fs.readFileSync(path.join(edir, 'broll', tSj.item.file.replace(/\.mp4$/, '.json')), 'utf8')) : {};
+    check(tS.status === 200 && B.STOCK_NAME_RE.test(tSj.item?.file || '') && Math.abs(tSj.item.duration - (pS.to_s - pS.from_s)) < 0.2 && cutMeta.cut?.from === pS.from_s && cutMeta.author, `Nhận cảnh miễn phí: tải bản nét rồi cắt đúng ${pS.from_s}–${pS.to_s} s (${tSj.item?.duration} s, json có nguồn + "cut")`);
+    const again = await S.fetchStock(edir, pS.clip_id.split('-')[0], pS.clip_id.split('-')[1]);
+    check(again.name !== tSj.item.file && !JSON.parse(fs.readFileSync(again.file.replace(/\.mp4$/, '.json'), 'utf8')).cut, '"Dùng" cảnh miễn phí sau đó vẫn lấy file nguyên, không lấy nhầm đoạn đã cắt');
+    const tY = await post(`/api/edits/${eid}/broll/ai/take`, { clip: pY.clip_id, from: pY.from_s, to: pY.to_s }); const tYj = await tY.json();
+    let yj = tYj.job || {}; const t1 = Date.now();
+    while (tY.status === 202 && !['done', 'error', 'cancelled'].includes(yj.state) && Date.now() - t1 < 60e3) { await new Promise((r) => setTimeout(r, 150)); yj = (await (await fetch(base + `/api/broll/yt/jobs/${tYj.job.id}`)).json()).job; }
+    check(tY.status === 202 && yj.state === 'done' && Math.abs(yj.item.duration - (pY.to_s - pY.from_s)) < 0.2 && yj.item.source?.from === pY.from_s, `Nhận YouTube: tải đúng đoạn ${pY.from_s}–${pY.to_s} s bản nét vào kho (${yj.state} ${yj.item?.duration} s)`);
+    const tb = await post(`/api/edits/${eid}/broll/ai/take`, { clip: pY.clip_id, from: 25, to: 99 });
+    const tn = await post(`/api/edits/${eid}/broll/ai/take`, { clip: 'yt-zzzzzzzzzzz', from: 1, to: 3 });
+    const tx = await post(`/api/edits/${eid}/broll/ai/take`, { clip: '../x', from: 1, to: 3 });
+    check(tb.status === 400 && tn.status === 409 && tx.status === 400, `Nhận đoạn sai / clip chưa xem / khoá lạ → 400/409/400 (${tb.status} ${tn.status} ${tx.status})`);
+    // chèn vào hàng b-roll (cùng đường Studio "Thêm b-roll ở đây" → broll.set) rồi kiểm EDL
+    const set = [
+      { start: pS.at_s, end: r2n(pS.at_s + pS.to_s - pS.from_s), source: tSj.item.source, file: tSj.item.file, word: pS.line_text.slice(0, 80) },
+      { start: pY.at_s, end: r2n(pY.at_s + pY.to_s - pY.from_s), source: 'mine', file: yj.item.name, word: pY.line_text.slice(0, 80) },
+    ].sort((p, q) => p.start - q.start);
+    const ap = withFrame('9:16', () => applyPatch(edl, { style: 'sach-gon', draft: false }, parseManual({ broll: { set } }), { dir: edir }));
+    const bv = B.brollView(ap.edl, eid, edir);
+    check(ap.edl.broll.length === 2 && bv.every((x, i) => Math.abs(x.start - set[i].start) < 0.05 && Math.abs(x.end - set[i].end) < 0.05 && x.url && !x.missing), `chèn timeline: 2 khối b-roll đúng giờ đề xuất (${bv.map((x) => `${x.start}–${x.end} ${x.source}`).join(', ')})`);
+  } finally {
+    process.env.LUMREELS_BROLL_LLM = 'off';
+    fs.rmSync(edir, { recursive: true, force: true });
+  }
+}
 server.close();
 
 // ---- 8. render thật: nền đỏ 6 s + tiếng, b-roll xanh (clip 1 s cho chỗ 2 s → chậm + giữ khung cuối) ------------------
