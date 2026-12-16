@@ -1,0 +1,145 @@
+{
+  "manifest_version": "0.3",
+  "name": "lumreels",
+  "display_name": "LumReels",
+  "version": "0.6.0",
+  "description": "Turn text into vertical 9:16 MP4 reels with 100+ styles, rendered on your own computer.",
+  "long_description": "Launcher for the LumReels app (https://github.com/lumtekvn/lumreels). It finds LumReels on this computer (LUMREELS_DIR, %LOCALAPPDATA%\\LumReels\\app or ~/.lumreels/app) and runs its MCP server. If LumReels is not installed yet, every tool replies with install instructions; nothing is downloaded or installed by this extension.",
+  "author": {
+    "name": "Lumtek",
+    "url": "https://github.com/lumtekvn"
+  },
+  "homepage": "https://reels.lumtek.net",
+  "documentation": "https://github.com/lumtekvn/lumreels#try-it-with-your-agent",
+  "support": "https://github.com/lumtekvn/lumreels/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lumtekvn/lumreels"
+  },
+  "license": "MIT",
+  "keywords": [
+    "video",
+    "reels",
+    "shorts",
+    "tiktok",
+    "ai-video"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "server/bin/lumreels-mcp.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/bin/lumreels-mcp.mjs"
+      ],
+      "env": {
+        "LUMREELS_DIR": "${user_config.lumreels_dir}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "list_templates",
+      "description": "Danh sách mẫu video: Liệt kê mẫu video dọc 9:16 (id = mã tham chiếu, tên, nhóm, mô tả ngắn, độ khó 1–5, kỹ thuật, nguồn)."
+    },
+    {
+      "name": "get_template",
+      "description": "Guidance của 1 mẫu: Trả guidance đầy đủ của mẫu (phong cách, ô nội dung, dòng thời gian, Tự kiểm) + contract AUTHORING để agent tự viết cảnh HTML."
+    },
+    {
+      "name": "create_video",
+      "description": "Tạo video: Tạo job video từ mẫu + nội dung."
+    },
+    {
+      "name": "rewrite_script",
+      "description": "Viết lại kịch bản: Viết lại nội dung thô thành kịch bản hợp mẫu (theo §1–§3 và §10 của guidance: ô nội dung, giới hạn ký tự) và thời lượng."
+    },
+    {
+      "name": "submit_scene",
+      "description": "Nộp cảnh HTML: Ghi jobs/<jobId>/scene/index.html (chỉ trong thư mục job) và scene/audio.json (nhạc + tiếng động + lời, AUTHORING §9; thiếu thì video không tiếng)."
+    },
+    {
+      "name": "preview_job",
+      "description": "Xem preview: Dựng preview.jpg (lưới 4×4 = 16 khung cách đều, khoảng 10–15 giây) và trả ẢNH để mày tự nhìn; kèm ảnh lưới của video tham chiếu nếu máy có (include_reference)."
+    },
+    {
+      "name": "render_job",
+      "description": "Render MP4: Preview + render MP4 30fps theo khung của job (1080×1920 mặc định; 16:9/4:3/3:4 nếu tạo với ratio) (video 8 giây mất khoảng 20–60 giây; video dài tăng theo tỉ lệ), rồi chép ra OUTPUT_DIR nếu có."
+    },
+    {
+      "name": "set_audio",
+      "description": "Đổi tiếng video đã dựng: Trộn tiếng mới (nhạc / giọng đọc / tiếng động) và ghép vào hình ĐÃ DỰNG, không dựng lại hình."
+    },
+    {
+      "name": "get_job",
+      "description": "Trạng thái job: Trạng thái, lỗi, đường dẫn MP4/preview, chi phí API và 30 dòng log cuối của 1 job."
+    },
+    {
+      "name": "list_jobs",
+      "description": "Danh sách job: Các job gần nhất (mới trước)."
+    },
+    {
+      "name": "list_voices",
+      "description": "Danh sách giọng đọc: Giọng đọc dùng được cho audio.voice: \"mine\" = giọng nhân bản người dùng đã tạo trong app (id vc-xxxxxxxx, VieNeu đọc, chỉ tiếng Việt; chọn cho nội dung tiếng Anh thì lời đọc được viết bằng tiếng Việt)"
+    },
+    {
+      "name": "list_packs",
+      "description": "Gói mẫu đã cài: Liệt kê gói mẫu .lumpack đã cài (id, tên, phiên bản, tác giả, giấy phép, nguồn local/pack, các mục kèm mã tham chiếu dùng cho create_video / edit_video)."
+    },
+    {
+      "name": "inspect_pack",
+      "description": "Kiểm 1 file gói (không cài): Đọc + kiểm 1 file .lumpack trên máy theo đúng bộ kiểm lúc cài; trả báo cáo lỗi/cảnh báo, danh sách mục, fileSha256."
+    },
+    {
+      "name": "edit_video",
+      "description": "Dựng lại video tự quay (Edit video): Dựng lại 1 video người dùng TỰ QUAY (nói trước máy, tiếng Việt) theo 1 kiểu edit: cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe theo mặt về khung ratio (9:16 mặc định, hoặc 16:9 / 4:3"
+    },
+    {
+      "name": "list_broll_library",
+      "description": "Kho cảnh của tôi (b-roll): Liệt kê cảnh trong kho b-roll của người dùng (tên, loại, độ dài, nhãn)."
+    },
+    {
+      "name": "add_broll",
+      "description": "Thêm cảnh vào kho b-roll: Thêm 1 cảnh vào kho cảnh của tôi."
+    },
+    {
+      "name": "revise_edit",
+      "description": "Sửa bản edit bằng lời: Sửa 1 bản Edit video đã dựng xong bằng lời (\"bỏ 3 giây đầu\", \"bỏ đoạn 12s\", \"zoom ít lại\", \"nhạc nhỏ lại\"): LLM sửa EDL rồi render lại, KHÔNG phân tích lại."
+    },
+    {
+      "name": "get_edit",
+      "description": "Trạng thái Edit video: Trạng thái, bước đang chạy, đường dẫn MP4/EDL, chữ LLM đã sửa (để người xem lại), các lần sửa, kết quả kiểm và log cuối của 1 bản Edit video."
+    },
+    {
+      "name": "cut_long_video",
+      "description": "Cắt clip dài thành reels: Quét 1 video DÀI (podcast, livestream, buổi nói chuyện; tới 4 giờ; tiếng Việt hoặc Anh) từ file trên máy hoặc link YouTube (cần yt-dlp; chỉ video người dùng có quyền dùng): chép lời toàn bộ, xem mặt/c"
+    },
+    {
+      "name": "get_long",
+      "description": "Trạng thái cắt clip dài: Tiến độ quét/dựng của 1 hồ sơ clip dài và danh sách đoạn (điểm, giờ vào/ra, tiêu đề, câu mở, lý do, cách xử lý, reel đã dựng + đường dẫn out.mp4)."
+    },
+    {
+      "name": "build_reels",
+      "description": "Dựng reel từ clip dài: Dựng các đoạn của 1 hồ sơ clip dài thành reel (mỗi reel là 1 Edit video thường: sửa tiếp bằng revise_edit, mở được trong Studio)."
+    }
+  ],
+  "tools_generated": false,
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=22.0.0"
+    }
+  },
+  "user_config": {
+    "lumreels_dir": {
+      "type": "directory",
+      "title": "LumReels folder (optional)",
+      "description": "Only if you installed LumReels somewhere unusual: the folder that contains mcp/server.mjs. Leave empty to auto-detect.",
+      "required": false
+    }
+  }
+}
