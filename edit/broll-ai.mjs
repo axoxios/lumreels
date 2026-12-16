@@ -10,22 +10,47 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { run } from '../engine/lib.mjs';
-import { cacheDir, probeMedia, makeThumb, STOCK_NAME_RE } from './broll.mjs';
+import { cacheDir, probeMedia, makeThumb, STOCK_NAME_RE, libFile, listLib, addToLib, libDir } from './broll.mjs';
 import { knownItem, safeDownload, fetchStock, fixtureOn, PROVIDERS } from './broll-stock.mjs';
 import { ytInfo, ytFixture, fmtClock, startYtJob } from './broll-yt.mjs';
 import { runYtDlp } from './ytdlp.mjs';
 
 export const AI_MAX_CLIPS = 5;
-/** YouTube: chỉ xem 10 phút đầu (video dài hơn tải --download-sections *0-600). */
+/** YouTube ≤ 20 phút: tải nguyên file 360p (nhanh hơn nhiều so với cắt đoạn); dài hơn: chỉ 10 phút đầu (--download-sections). */
+export const YT_FULL_MAX = 1200;
 export const YT_PREVIEW_MAX = 600;
+/** Clip trong kho: chỉ xem tối đa 20 phút đầu. */
+export const LIB_ANALYZE_MAX = 1200;
 export const PREVIEW_MAX_H = 360;
 export const PREVIEW_MAX_BYTES = 120 * 1024 ** 2;
 export const SCENE_THRESHOLD = 0.3;
 /** Khoảng giữa 2 khung: đổi cảnh gần hơn MIN thì gộp, im lâu hơn MAX thì chèn thêm khung. */
 export const FRAME_GAP = Object.freeze({ min: 2, max: 4 });
-export const MAX_FRAMES = 40;
+/** Trần khung/clip: 36 (ô giữ tỉ lệ to hơn ô 192×108 cũ ~1,57 lần — 36 khung giữ token ≤ 1,5 lần so với 40 khung cũ). */
+export const MAX_FRAMES = 36;
 export const MIN_FRAMES = 3;
-export const TILE = Object.freeze({ w: 192, h: 108 });
+/** Ô khung: giữ tỉ lệ gốc, cạnh dài TILE_LONG px (clip dọc → ô dọc). Sheet rộng tối đa SHEET_MAX_W (ảnh lớn hơn API tự thu nhỏ). */
+export const TILE_LONG = 240;
+export const TILE_MIN_SHORT = 96;
+export const SHEET_MAX_W = 1568;
+/** Kích thước ô (số chẵn) theo tỉ lệ w:h của clip. */
+export function tileSize(w, h) {
+  const ar = w > 0 && h > 0 ? w / h : 16 / 9;
+  const even = (x) => Math.max(2, Math.round(x / 2) * 2);
+  return ar >= 1 ? { w: TILE_LONG, h: even(Math.max(TILE_MIN_SHORT, TILE_LONG / ar)) } : { w: even(Math.max(TILE_MIN_SHORT, TILE_LONG * ar)), h: TILE_LONG };
+}
+/** Ô 16:9 mặc định. */
+export const TILE = Object.freeze(tileSize(16, 9));
+/** Ngân sách điểm ảnh mỗi clip = 36 ô 16:9; clip vuông / 4:3 (ô to hơn) lấy ít khung hơn để token không tăng. */
+export const TILE_BUDGET = 36 * TILE.w * TILE.h;
+/** Token 1 sheet cũ (40 ô 192×108 viền đen, 8 cột: 1536×562) — mốc so sánh. */
+export const OLD_SHEET_TOKENS = Math.ceil(1536 * 562 / 750);
+/** Số khung tối đa cho 1 clip theo ô của nó: sheet không quá 1,45 lần token sheet cũ. */
+export function frameCap(tile) {
+  let n = Math.max(MIN_FRAMES, Math.min(MAX_FRAMES, Math.floor(TILE_BUDGET / (tile.w * tile.h))));
+  while (n > MIN_FRAMES) { const L = sheetLayout(n, tile); if (imageTokens(L.W, L.H) <= 1.45 * OLD_SHEET_TOKENS) break; n--; }
+  return n;
+}
 export const SHEET_COLS = 8;
 export const SHEET_HEAD = 22;
 /** Độ dài 1 đoạn đề xuất (giây). */
@@ -39,7 +64,8 @@ const readJson = (f, d = null) => { try { return JSON.parse(fs.readFileSync(f, '
 export const aiFixture = () => fixtureOn() || ytFixture();
 
 // ---- clip người dùng tích -----------------------------------------------------------------------------------------------
-export const CLIP_KEY_RE = /^(yt-[A-Za-z0-9_-]{11}|(pexels|pixabay)-\d{1,14})$/;
+export const CLIP_KEY_RE = /^(yt-[A-Za-z0-9_-]{11}|(pexels|pixabay)-\d{1,14}|mine-[a-z0-9][a-z0-9-]{0,70}\.(mp4|mov|m4v|mkv|webm))$/;
+const LIB_VIDEO_RE = /^[a-z0-9][a-z0-9-]{0,70}\.(mp4|mov|m4v|mkv|webm)$/;
 /** {kind:'yt', id} | {kind:'stock', provider, id} → {key, kind, id, provider?, url?}. Sai → throw 400. */
 export function clipRef(x) {
   if (!x || typeof x !== 'object') throw httpErr(400, 'clip không hợp lệ');
@@ -51,12 +77,18 @@ export function clipRef(x) {
     if (!PROVIDERS.includes(x.provider) || !/^\d{1,14}$/.test(String(x.id))) throw httpErr(400, 'cảnh miễn phí không hợp lệ');
     return { key: `${x.provider}-${x.id}`, kind: 'stock', provider: x.provider, id: String(x.id), title: String(x.title || '').slice(0, 120) };
   }
-  throw httpErr(400, 'loại clip phải là yt | stock');
+  if (x.kind === 'mine') {
+    if (!LIB_VIDEO_RE.test(String(x.name))) throw httpErr(400, 'cảnh trong kho không hợp lệ (chỉ video)');
+    return { key: `mine-${x.name}`, kind: 'mine', name: String(x.name), title: String(x.title || x.name).slice(0, 120) };
+  }
+  throw httpErr(400, 'loại clip phải là yt | stock | mine');
 }
 /** Khoá cache → ref (cho "Nhận"). */
 export function refFromKey(key) {
   if (!CLIP_KEY_RE.test(String(key))) throw httpErr(400, 'clip không hợp lệ');
-  return key.startsWith('yt-') ? clipRef({ kind: 'yt', id: key.slice(3) }) : clipRef({ kind: 'stock', provider: key.split('-')[0], id: key.split('-')[1] });
+  if (key.startsWith('yt-')) return clipRef({ kind: 'yt', id: key.slice(3) });
+  if (key.startsWith('mine-')) return clipRef({ kind: 'mine', name: key.slice(5) });
+  return clipRef({ kind: 'stock', provider: key.split('-')[0], id: key.split('-')[1] });
 }
 /** Danh sách tích: 1–5 clip, bỏ trùng. */
 export function checkClips(list) {
@@ -119,17 +151,17 @@ export async function detectScenes(file, limit, { threshold = SCENE_THRESHOLD } 
 /** Biểu thức select lấy đúng khung đầu tiên tại/sau mỗi mốc. */
 export const selectExpr = (times) => times.map((t) => `gte(t,${t.toFixed(3)})*lt(prev_t,${t.toFixed(3)})`).join('+');
 /** 1 lần đọc file: tiles.rgb (khung TILE, rgb24 liền nhau) + f001.jpg… (ảnh nhỏ cho UI). Trả số khung lấy được. */
-export async function extractFrames(file, times, dir) {
+export async function extractFrames(file, times, dir, tile = TILE) {
   fs.mkdirSync(dir, { recursive: true });
   for (const f of fs.readdirSync(dir)) if (/^f\d{3}\.jpg$|^tiles\.rgb$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
   const limit = (times[times.length - 1] || 0) + 1;
-  const fc = `[0:v]select='${selectExpr(times)}',scale=${TILE.w}:${TILE.h}:force_original_aspect_ratio=decrease,pad=${TILE.w}:${TILE.h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=rgb24,split=2[a][b]`;
+  const fc = `[0:v]select='${selectExpr(times)}',scale=${tile.w}:${tile.h}:flags=bicubic,setsar=1,format=rgb24,split=2[a][b]`;
   const r = await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-t', limit.toFixed(2), '-i', file, '-an', '-filter_complex', fc,
     '-map', '[a]', '-fps_mode', 'passthrough', '-f', 'rawvideo', path.join(dir, 'tiles.rgb'),
     '-map', '[b]', '-fps_mode', 'passthrough', '-q:v', '4', path.join(dir, 'f%03d.jpg')], { timeoutMs: ANALYZE_TIMEOUT });
   if (r.code !== 0) throw httpErr(422, 'không lấy được khung: ' + r.out.trim().split(/\r?\n/).pop().slice(0, 160));
   const size = fs.statSync(path.join(dir, 'tiles.rgb')).size;
-  return Math.floor(size / (TILE.w * TILE.h * 3));
+  return Math.floor(size / (tile.w * tile.h * 3));
 }
 
 // ---- contact sheet (vẽ trong Node: không phụ thuộc font/fontconfig của ffmpeg) -------------------------------------------
@@ -159,19 +191,30 @@ export function drawLabel(buf, W, H, x, y, text, { s = 2, fg = [255, 232, 0], bg
   return w;
 }
 /** Bố cục sheet n khung: {cols, rows, W, H}. */
-export const sheetLayout = (n, cols = SHEET_COLS) => { const c = Math.max(1, Math.min(cols, n)); const rows = Math.max(1, Math.ceil(n / c)); return { cols: c, rows, W: c * TILE.w, H: SHEET_HEAD + rows * TILE.h }; };
+export const sheetLayout = (n, tile = TILE) => {
+  // số hàng ít nhất khi sheet rộng ≤ SHEET_MAX_W, rồi chia đều cột cho hàng cuối ít ô trống
+  const maxC = Math.max(1, Math.min(Math.max(1, n), Math.floor(SHEET_MAX_W / tile.w)));
+  const rows = Math.max(1, Math.ceil(n / maxC));
+  const c = Math.max(1, Math.ceil(n / rows));
+  return { cols: c, rows, W: c * tile.w, H: SHEET_HEAD + rows * tile.h };
+};
+/** Ước token ảnh (Anthropic: ≈ rộng × cao / 750, ảnh cạnh > 1568 px bị thu nhỏ trước). */
+export const imageTokens = (W, H) => { const k = Math.min(1, 1568 / Math.max(W, H)); return Math.ceil((W * k) * (H * k) / 750); };
+/** Cách tải bản xem trước YouTube theo độ dài: ≤ 20 phút tải nguyên file, dài hơn cắt 10 phút đầu. */
+export const ytPreviewPlan = (total) => (!total || total <= YT_FULL_MAX ? { cut: null, limit: total || YT_FULL_MAX } : { cut: YT_PREVIEW_MAX, limit: YT_PREVIEW_MAX });
 /**
  * Ghép khung (rgb24 liền nhau) thành 1 ảnh rgb24: dải đầu "CLIP B", mỗi ô góc trên-trái "B7 3:10".
  * Trả {rgb, W, H}.
  */
-export function composeSheet(tiles, times, label) {
-  const n = Math.min(times.length, Math.floor(tiles.length / (TILE.w * TILE.h * 3)));
-  const { cols, W, H } = sheetLayout(n);
+export function composeSheet(tiles, times, label, tile = TILE) {
+  const TW = tile.w; const TH = tile.h;
+  const n = Math.min(times.length, Math.floor(tiles.length / (TW * TH * 3)));
+  const { cols, W, H } = sheetLayout(n, tile);
   const rgb = Buffer.alloc(W * H * 3, 24);
   drawLabel(rgb, W, H, 0, 0, `CLIP ${label}`, { s: 2, fg: [255, 255, 255], bg: [7, 107, 135] });
   for (let k = 0; k < n; k++) {
-    const ox = (k % cols) * TILE.w; const oy = SHEET_HEAD + Math.floor(k / cols) * TILE.h;
-    for (let r = 0; r < TILE.h; r++) tiles.copy(rgb, ((oy + r) * W + ox) * 3, (k * TILE.h + r) * TILE.w * 3, (k * TILE.h + r + 1) * TILE.w * 3);
+    const ox = (k % cols) * TW; const oy = SHEET_HEAD + Math.floor(k / cols) * TH;
+    for (let r = 0; r < TH; r++) tiles.copy(rgb, ((oy + r) * W + ox) * 3, (k * TH + r) * TW * 3, (k * TH + r + 1) * TW * 3);
     drawLabel(rgb, W, H, ox + 2, oy + 2, `${label}${k + 1} ${fmtClock(times[k])}`, { s: 2 });
   }
   return { rgb, W, H, n };
@@ -214,25 +257,37 @@ export function analyzeClip(ref, opts = {}) {
   if (!inflight.has(ref.key)) inflight.set(ref.key, analyzeIn(ref, opts).finally(() => inflight.delete(ref.key)));
   return inflight.get(ref.key);
 }
-export const cachedClip = (key) => { const m = readJson(path.join(aiDir(key), 'frames.json')); return m?.v === 1 && fs.existsSync(path.join(aiDir(key), 'tiles.rgb')) ? m : null; };
+const libSig = (name) => { try { const st = fs.statSync(libFile(name)); return `${st.size}-${Math.round(st.mtimeMs)}`; } catch { return null; } };
+export const cachedClip = (key) => {
+  const m = readJson(path.join(aiDir(key), 'frames.json'));
+  if (m?.v !== 2 || !m.tile || !fs.existsSync(path.join(aiDir(key), 'tiles.rgb'))) return null;
+  if (key.startsWith('mine-') && m.sig !== libSig(key.slice(5))) return null; // file trong kho đã đổi
+  return m;
+};
 async function analyzeIn(ref, { signal, onStep = () => {}, runner = null } = {}) {
   const had = cachedClip(ref.key);
   if (had) return had;
   const dir = aiDir(ref.key); fs.mkdirSync(dir, { recursive: true });
   let preview = null; let tmpPreview = true; let title = ref.title || ''; let total = null; let limit = YT_PREVIEW_MAX;
   try {
-    if (ref.kind === 'yt') {
+    if (ref.kind === 'mine') {
+      // cảnh trong kho: đã có trên máy, không tải — dò cảnh luôn
+      preview = libFile(ref.name); tmpPreview = false; limit = LIB_ANALYZE_MAX;
+      const lib = listLib().find((x) => x.name === ref.name);
+      title = lib?.orig || ref.name; total = lib?.duration || null;
+    } else if (ref.kind === 'yt') {
       onStep('info');
       const info = await ytInfo(ref.url, { signal });
       if (!/creative commons/i.test(String(info.license || ''))) throw httpErr(422, `"${String(info.title).slice(0, 60)}" không phải video Creative Commons: AI chỉ xem video CC`);
       if (info.isLive) throw httpErr(422, 'video đang phát trực tiếp: chờ phát xong');
       title = info.title || title; total = info.duration || null;
-      limit = Math.min(total || YT_PREVIEW_MAX, YT_PREVIEW_MAX);
+      const plan = ytPreviewPlan(total);
+      limit = plan.limit;
       onStep('download');
       if (aiFixture() && !runner) { preview = path.join(dir, 'preview.mp4'); await fixturePreview(preview); }
       else {
         const outTpl = path.join(dir, 'preview.%(ext)s');
-        const args = previewArgs(ref.url, outTpl, { cut: total && total > YT_PREVIEW_MAX ? YT_PREVIEW_MAX : null });
+        const args = previewArgs(ref.url, outTpl, { cut: plan.cut });
         const r = runner ? await runner(args) : await runYtDlp(args, { signal, timeoutMs: ANALYZE_TIMEOUT });
         if (signal?.aborted) throw httpErr(499, 'đã huỷ');
         if (r.code !== 0) throw httpErr(502, 'không tải được bản xem trước từ YouTube: ' + String(r.err || '').trim().split(/\r?\n/).pop().slice(0, 160));
@@ -257,11 +312,12 @@ async function analyzeIn(ref, { signal, onStep = () => {}, runner = null } = {})
     const analyzed = r2(Math.min(info.duration, limit));
     onStep('scenes');
     const cuts = await detectScenes(preview, analyzed);
-    const times = pickFrameTimes(cuts, analyzed);
+    const tile = tileSize(info.width, info.height);
+    const times = pickFrameTimes(cuts, analyzed, { cap: frameCap(tile) });
     onStep('frames');
-    const n = await extractFrames(preview, times, dir);
+    const n = await extractFrames(preview, times, dir, tile);
     if (!n) throw httpErr(422, 'không lấy được khung nào từ clip');
-    const meta = { v: 1, key: ref.key, kind: ref.kind, title: String(title).slice(0, 120), duration: total || analyzed, analyzed, times: times.slice(0, n), cuts: cuts.length, at: new Date().toISOString() };
+    const meta = { v: 2, tile, sig: ref.kind === 'mine' ? libSig(ref.name) : null, key: ref.key, kind: ref.kind, title: String(title).slice(0, 120), duration: total || analyzed, analyzed, times: times.slice(0, n), cuts: cuts.length, at: new Date().toISOString() };
     fs.writeFileSync(path.join(dir, 'frames.json'), JSON.stringify(meta));
     return meta;
   } finally {
@@ -272,7 +328,7 @@ async function analyzeIn(ref, { signal, onStep = () => {}, runner = null } = {})
 export async function sheetFor(meta, label) {
   const dir = aiDir(meta.key);
   const tiles = fs.readFileSync(path.join(dir, 'tiles.rgb'));
-  const s = composeSheet(tiles, meta.times, label);
+  const s = composeSheet(tiles, meta.times, label, meta.tile || TILE);
   const out = path.join(dir, `sheet-${label}.jpg`);
   await encodeJpeg(s, out);
   return { file: out, W: s.W, H: s.H, n: s.n };
@@ -451,6 +507,19 @@ export async function takeStock(editDir, { ref, from, to }, { orientation = 'por
   const src = readJson(full.file.replace(/\.mp4$/, '.json'), {}) || {};
   fs.writeFileSync(out.replace(/\.mp4$/, '.json'), JSON.stringify({ ...src, cut: { from, to: r2(from + len), of: path.basename(full.file) }, duration: info.duration, width: info.width, height: info.height, downloadedAt: new Date().toISOString(), pickedBy: 'ai' }, null, 1));
   return { file: out, name, source: ref.provider, credit: full.credit, duration: info.duration };
+}
+/** Cảnh trong kho: cắt đúng đoạn thành 1 cảnh mới trong kho (nguồn ghi "cắt từ <tên> giây a–b"), file gốc giữ nguyên. */
+export async function takeMine({ ref, from, to }) {
+  const src = libFile(ref.name);
+  const inc = path.join(libDir(), '.incoming'); fs.mkdirSync(inc, { recursive: true });
+  const tmp = path.join(inc, `ai-${crypto.randomBytes(6).toString('hex')}.mp4`);
+  try {
+    const r = await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', from.toFixed(3), '-i', src, '-t', (to - from).toFixed(3), '-an', '-map', '0:v:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp], { timeoutMs: 5 * 60e3 });
+    if (r.code !== 0) throw httpErr(422, 'cắt đoạn lỗi: ' + r.out.trim().split(/\r?\n/).pop());
+    const stem = ref.name.replace(/\.[^.]+$/, '').slice(0, 40);
+    return await addToLib(tmp, `${stem}-doan-${Math.floor(from)}-${Math.ceil(to)}s.mp4`, { source: { type: 'cut', of: ref.name, from, to } });
+  } finally { fs.rmSync(tmp, { force: true }); }
 }
 /** YouTube: tải đúng đoạn bản nét bằng việc tải sẵn có (vào kho, như "Tìm trên YouTube"). */
 export const takeYt = ({ ref, from, to }, opts) => startYtJob({ url: ref.url, from, to }, opts);

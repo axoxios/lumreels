@@ -230,8 +230,9 @@ dialog.br-dlg[open] { display: flex; }
 
 /* ---- AI chọn đoạn: ô tích trên kết quả, khay dưới cùng, danh sách đề xuất ---- */
 .br-ytitem { position: relative; }
-.br-card.stock { position: relative; }
+.br-card { position: relative; }
 .br-aichk { position: absolute; right: 6px; top: 6px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px 0 8px; border-radius: 99px; background: rgba(0,0,0,.72); color: #fff; font: 600 12px var(--sans); cursor: pointer; border: 1px solid rgba(255,255,255,.25); }
+.br-th > .br-aichk { top: auto; right: auto; left: 6px; bottom: 6px; }
 .br-aichk input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .br-aichk.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .br-aichk:has(input:disabled) { opacity: .45; cursor: not-allowed; }
@@ -256,6 +257,7 @@ dialog.br-dlg[open] { display: flex; }
 .br-aipicks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .br-aipick { display: grid; grid-template-columns: 192px 1fr; gap: 12px; padding: 10px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); transition: opacity .2s ease, border-color .2s ease; }
 .br-aipick .br-th { aspect-ratio: 16 / 9; border-radius: 8px; }
+.br-aipick .br-th img { object-fit: contain; }
 .br-aipick[data-state="done"] { border-color: rgba(93,211,158,.55); }
 .br-aipick[data-state="skipped"] { opacity: .5; }
 .br-aimeta { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

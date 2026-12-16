@@ -467,10 +467,27 @@ const up = async (file, name, headers = {}) => {
   const tiles = fs.readFileSync(path.join(vd, 'tiles.rgb'));
   const sh = A.composeSheet(tiles, times, 'B');
   const L = A.sheetLayout(n);
-  check(sh.W === L.W && sh.H === L.H && sh.rgb.length === sh.W * sh.H * 3 && sh.W === Math.min(n, A.SHEET_COLS) * A.TILE.w, `contact sheet ${sh.W}×${sh.H} (${L.cols} cột × ${L.rows} hàng)`);
+  check(sh.W === L.W && sh.H === L.H && sh.rgb.length === sh.W * sh.H * 3 && sh.W === L.cols * A.TILE.w && sh.W <= A.SHEET_MAX_W, `contact sheet ${sh.W}×${sh.H} (${L.cols} cột × ${L.rows} hàng)`);
   const at = (x, y) => [...sh.rgb.subarray((y * sh.W + x) * 3, (y * sh.W + x) * 3 + 3)];
   let yellow = 0; for (let y = A.SHEET_HEAD; y < A.SHEET_HEAD + 20; y++) for (let x = 0; x < 100; x++) { const [r, g, b] = at(x, y); if (r === 255 && g === 232 && b === 0) yellow++; }
   check(yellow > 50 && at(1, 1).join() === '7,107,135', `nhãn mã khung + mốc giờ vẽ trên ô (${yellow} điểm vàng), dải đầu "CLIP B" màu teal`);
+  // ô giữ tỉ lệ gốc, không viền đen; token sheet ≤ 1,5 lần sheet cũ (40 ô 192×108)
+  check(JSON.stringify(A.tileSize(1920, 1080)) === '{"w":240,"h":136}' && JSON.stringify(A.tileSize(1080, 1920)) === '{"w":136,"h":240}' && A.tileSize(1000, 1000).w === 240, `ô theo tỉ lệ clip: ngang 240×136, dọc 136×240, vuông 240×240`);
+  const ratios = [[16, 9], [9, 16], [4, 3], [3, 4], [1, 1], [21, 9]].map(([w, h]) => { const tl = A.tileSize(w, h); const k = A.frameCap(tl); const lay = A.sheetLayout(k, tl); return { a: `${w}:${h}`, k, r: A.imageTokens(lay.W, lay.H) / A.OLD_SHEET_TOKENS, W: lay.W }; });
+  check(ratios.every((x) => x.r <= 1.5 && x.W <= A.SHEET_MAX_W && x.k >= 20), `token sheet ≤ 1,5 lần sheet cũ, mọi tỉ lệ (${ratios.map((x) => `${x.a}: ${x.k} khung ×${x.r.toFixed(2)}`).join(', ')})`);
+  {
+    const vert = path.join(vd, 'doc.mp4');
+    await ff(['-t', '3', '-f', 'lavfi', '-i', 'color=c=0xff0000:s=360x640:r=30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', vert]);
+    const tl = A.tileSize(360, 640); const vdir = path.join(vd, 'doc'); const vt = [0.5, 1.5, 2.5];
+    const vn = await A.extractFrames(vert, vt, vdir, tl);
+    const vbuf = fs.readFileSync(path.join(vdir, 'tiles.rgb'));
+    const px = (k, x, y) => [...vbuf.subarray(((k * tl.h + y) * tl.w + x) * 3, ((k * tl.h + y) * tl.w + x) * 3 + 3)];
+    const corners = [px(0, 0, 0), px(0, tl.w - 1, 0), px(0, 0, tl.h - 1), px(0, tl.w - 1, tl.h - 1)];
+    check(vn === 3 && tl.h > tl.w && vbuf.length === 3 * tl.w * tl.h * 3 && corners.every(([r, g, b]) => r > 200 && g < 60 && b < 60), `clip dọc → ô dọc ${tl.w}×${tl.h}, 4 góc vẫn là hình (không viền đen)`);
+    const vs = A.composeSheet(vbuf, vt, 'C', tl);
+    check(vs.W === 3 * tl.w && vs.H === A.SHEET_HEAD + tl.h, `sheet clip dọc xếp theo ô dọc (${vs.W}×${vs.H})`);
+  }
+  check(JSON.stringify(A.ytPreviewPlan(1115)) === '{"cut":null,"limit":1115}' && JSON.stringify(A.ytPreviewPlan(1500)) === `{"cut":${A.YT_PREVIEW_MAX},"limit":${A.YT_PREVIEW_MAX}}` && !A.previewArgs('https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'o').includes('--download-sections'), 'YouTube ≤ 20 phút: tải nguyên file 360p (không cắt đoạn); dài hơn: chỉ 10 phút đầu');
   const jpg = await A.encodeJpeg(sh, path.join(vd, 'sheet.jpg'));
   const pj = JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'json', jpg], { timeoutMs: 30e3 })).out);
   check(pj.streams[0].width === sh.W && pj.streams[0].height === sh.H, 'contact sheet ra JPEG đúng kích thước');
@@ -571,6 +588,24 @@ const up = async (file, name, headers = {}) => {
     const ap = withFrame('9:16', () => applyPatch(edl, { style: 'sach-gon', draft: false }, parseManual({ broll: { set } }), { dir: edir }));
     const bv = B.brollView(ap.edl, eid, edir);
     check(ap.edl.broll.length === 2 && bv.every((x, i) => Math.abs(x.start - set[i].start) < 0.05 && Math.abs(x.end - set[i].end) < 0.05 && x.url && !x.missing), `chèn timeline: 2 khối b-roll đúng giờ đề xuất (${bv.map((x) => `${x.start}–${x.end} ${x.source}`).join(', ')})`);
+    // cảnh trong kho: không tải, dò cảnh luôn; Nhận → cắt đúng đoạn thành cảnh mới trong kho, file gốc giữ nguyên
+    const libCopy = path.join(tmp, 'pho-dem-src.mp4'); fs.copyFileSync(six, libCopy);
+    const mine = await B.addToLib(libCopy, 'Phố đêm.mp4');
+    const mSize = fs.statSync(path.join(libD, mine.name)).size;
+    check(throwsCode(() => A.checkClips([{ kind: 'mine', name: '../x.mp4' }]), 400) && throwsCode(() => A.checkClips([{ kind: 'mine', name: 'cua-hang.jpg' }]), 400), 'cảnh trong kho: tên có đường dẫn / ảnh tĩnh → 400');
+    const rm = await post(`/api/edits/${eid}/broll/ai`, { clips: [{ kind: 'mine', name: mine.name }] }); const rmj = await rm.json();
+    let mj = rmj.job || {}; const steps = new Set();
+    while (rm.status === 202 && !['done', 'error', 'cancelled'].includes(mj.state)) { await new Promise((r) => setTimeout(r, 150)); mj = (await (await fetch(base + `/api/broll/ai/jobs/${rmj.job.id}`)).json()).job; steps.add(String(mj.step).split(':')[0]); }
+    const mdir = path.join(B.cacheDir(), 'ai', `mine-${mine.name}`);
+    check(mj.state === 'done' && mj.result.clips[0].frames >= 6 && !steps.has('download') && !fs.readdirSync(mdir).some((f) => f.startsWith('preview')), `AI xem cảnh trong kho: không tải, dò cảnh luôn (${mj.state} ${mj.error || ''}, ${mj.result?.clips?.[0]?.frames} khung, bước: ${[...steps].join(',')})`);
+    const pm = mj.result?.picks?.[0];
+    const mth = pm ? await fetch(base + pm.thumb) : null; const msh = await fetch(base + (mj.result?.clips?.[0]?.sheet || '/x'));
+    check(mth?.status === 200 && msh.status === 200, `ảnh khung + sheet của cảnh trong kho tải được (${mth?.status} ${pm?.thumb}, ${msh.status})`);
+    const tm = pm ? await post(`/api/edits/${eid}/broll/ai/take`, { clip: pm.clip_id, from: pm.from_s, to: pm.to_s }) : null; const tmj = tm ? await tm.json() : {};
+    const newIt = B.listLib().find((x) => x.name === tmj.item?.file);
+    check(tm?.status === 200 && tmj.item.source === 'mine' && newIt && newIt.name !== mine.name && Math.abs(newIt.duration - (pm.to_s - pm.from_s)) < 0.2 && newIt.source?.type === 'cut' && newIt.source.of === mine.name && fs.statSync(path.join(libD, mine.name)).size === mSize, `Nhận cảnh trong kho: cắt ${pm?.from_s}–${pm?.to_s} s thành cảnh mới ${tmj.item?.file} (${newIt?.duration} s), file gốc giữ nguyên`);
+    fs.utimesSync(path.join(libD, mine.name), new Date(), new Date(Date.now() + 5000));
+    check(A.cachedClip(`mine-${mine.name}`) === null, 'file trong kho đổi → cache AI của nó hết hiệu lực');
   } finally {
     process.env.LUMREELS_BROLL_LLM = 'off';
     fs.rmSync(edir, { recursive: true, force: true });

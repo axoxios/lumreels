@@ -16,7 +16,8 @@
 //   AI chọn đoạn (edit/broll-ai.mjs): POST /api/edits/<id>/broll/ai {clips (≤ 5), lines?, broll?} → 202 việc
 //          (LUMREELS_BROLL_LLM=off / chưa có AI → 409 {llmOff}) · GET /api/broll/ai/jobs/<việc> · POST …/cancel
 //          GET /api/broll/ai/frame/<khoá clip>/<n>.jpg · GET /api/broll/ai/sheet/<khoá clip>/<A-E>.jpg
-//          POST /api/edits/<id>/broll/ai/take {clip, from, to} → cảnh miễn phí: 200 mục b-roll; YouTube: 202 việc tải (yt/jobs)
+//          POST /api/edits/<id>/broll/ai/take {clip, from, to} → cảnh miễn phí / cảnh trong kho (cắt thành cảnh mới): 200 mục b-roll;
+//          YouTube: 202 việc tải (yt/jobs). Clip: {kind:'yt', id} | {kind:'stock', provider, id} | {kind:'mine', name}
 // Ghi (POST/PATCH/DELETE) phải qua originOk; khoá không bao giờ trả về/ghi log.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +36,7 @@ import { searchStock, thumbFile, fetchStock, providersReady, fixtureOn, PROVIDER
 import { brollKeyHints, saveBrollKey, removeBrollKey } from '../generator/user-key.mjs';
 import { ytInfo, ytThumb, startYtJob, ytJob, cancelYtJob, ytFixture, ytSearch } from './broll-yt.mjs';
 import { ytdlpStatus, ytdlpInstallState } from './ytdlp.mjs';
-import { checkClips, cleanLines, startAiJob, aiJob, cancelAiJob, aiDir, CLIP_KEY_RE, checkTake, takeStock, takeYt, fakeAiAnswer, aiFixture } from './broll-ai.mjs';
+import { checkClips, cleanLines, startAiJob, aiJob, cancelAiJob, aiDir, CLIP_KEY_RE, checkTake, takeStock, takeYt, takeMine, fakeAiAnswer, aiFixture } from './broll-ai.mjs';
 import { manualView } from './manual.mjs';
 
 const orientationOf = (r) => { const d = dimsOf(r); return d.width < d.height ? 'portrait' : d.width > d.height ? 'landscape' : 'square'; };
@@ -87,7 +88,7 @@ async function llmForPicks() {
   return { engine: eng, llm: async (blocks) => (await callVision(blocks, { log: () => {} })).text };
 }
 const AiBody = z.object({
-  clips: z.array(z.object({ kind: z.enum(['yt', 'stock']), id: z.string().max(20), provider: z.enum(['pexels', 'pixabay']).optional(), title: z.string().max(300).optional() }).strict()).max(20),
+  clips: z.array(z.object({ kind: z.enum(['yt', 'stock', 'mine']), id: z.string().max(20).optional(), name: z.string().max(90).optional(), provider: z.enum(['pexels', 'pixabay']).optional(), title: z.string().max(300).optional() }).strict()).max(20),
   lines: z.array(z.object({ start: z.number().finite().min(0).max(36000), end: z.number().finite().min(0).max(36000), text: z.string().max(400) }).passthrough()).max(2000).optional(),
   broll: z.unknown().optional(),
 }).strict();
@@ -221,7 +222,7 @@ export async function handleBrollRoute(req, res, p, url, { send, readBody, serve
       if (!m[2] && get) { const j = aiJob(m[1]); if (!j) throw httpErr(404, 'không thấy việc này'); send(res, 200, { job: j }); return true; }
       if (m[2] && req.method === 'POST') { const j = cancelAiJob(m[1]); if (!j) throw httpErr(404, 'không thấy việc này'); send(res, 200, { job: j }); return true; }
     }
-    m = /^\/api\/broll\/ai\/(frame|sheet)\/([\w-]{4,40})\/(\d{1,3}|[A-E])\.jpg$/.exec(p);
+    m = /^\/api\/broll\/ai\/(frame|sheet)\/([\w.-]{4,90})\/(\d{1,3}|[A-E])\.jpg$/.exec(p);
     if (m && get) {
       if (!CLIP_KEY_RE.test(m[2])) throw httpErr(404, 'không có ảnh');
       const name = m[1] === 'frame' ? (/^\d+$/.test(m[3]) ? `f${String(Number(m[3])).padStart(3, '0')}.jpg` : null) : (/^[A-E]$/.test(m[3]) ? `sheet-${m[3]}.jpg` : null);
@@ -241,6 +242,11 @@ export async function handleBrollRoute(req, res, p, url, { send, readBody, serve
       const body = await readBody(req, 512 * 1024).catch(() => { throw httpErr(400, 'JSON không hợp lệ'); });
       if (m[2]) {
         const tk = checkTake(body.clip, body.from, body.to);
+        if (tk.ref.kind === 'mine') {
+          const it = await takeMine(tk);
+          send(res, 200, { item: { source: 'mine', file: it.name, url: it.url, thumb: it.thumb, credit: null, kind: 'video', duration: it.duration } });
+          return true;
+        }
         if (tk.ref.kind === 'yt') {
           if (!aiFixture()) { const st = ytdlpStatus(); if (!st.installed || !st.ok) { send(res, 412, { error: 'chưa cài yt-dlp: bấm "Cài yt-dlp"', needYtdlp: true, ytdlp: st }); return true; } }
           send(res, 202, { job: takeYt(tk) });

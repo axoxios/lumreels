@@ -77,10 +77,13 @@ function mediaThumb(it, { label } = {}) {
 }
 
 /** Thẻ cảnh trong kho: tên, độ dài, nhãn sửa được, Xem / Xoá / (Dùng). */
-function libCard(it, { pick, refresh }) {
+function libCard(it, { pick, refresh, ai = null }) {
   const c = el('article', 'br-card', null, { 'data-name': it.name });
   const yt = it.source?.type === 'youtube' ? it.source : null;
-  c.append(mediaThumb(it, { label: yt ? t('br.ytSrc') : null }));
+  const th = mediaThumb(it, { label: yt ? t('br.ytSrc') : null });
+  c.append(th);
+  // ô tích nằm góc dưới-trái ảnh (góc trên-trái đã có nhãn nguồn, góc dưới-phải có thời lượng)
+  if (ai && it.kind === 'video') th.append(ai.check({ kind: 'mine', name: it.name, title: it.orig || it.name, thumb: it.thumb, duration: it.duration }));
   const meta = el('div', 'br-meta');
   meta.append(el('b', 'nm', it.orig || it.name, { title: it.name }));
   if (yt) {
@@ -212,7 +215,7 @@ function libPanel(box, { pick = null, query = '', onChange = null, ai = null } =
       grid.replaceChildren(e); return;
     }
     if (!shown.length) { grid.replaceChildren(el('p', 'br-none', t('br.noMatch', { q: s.value.trim() }))); return; }
-    grid.replaceChildren(...shown.map((it) => libCard(it, { pick, refresh })));
+    grid.replaceChildren(...shown.map((it) => libCard(it, { pick, refresh, ai })));
   };
   const refresh = async () => { try { await loadLib(); } catch (e) { status(t('br.loadErr', { e: errText(e) }), 'bad'); } paint(); onChange?.(LIB); };
   s.addEventListener('input', paint);
@@ -743,7 +746,7 @@ function suggestMine(word, query) {
 
 // ---- AI chọn đoạn: tích ≤ 5 clip → AI xem khung → đề xuất đoạn + chỗ chèn → Nhận / Bỏ ----
 const AI_MAX = 5;
-const aiKey = (c) => (c.kind === 'yt' ? `yt-${c.id}` : `${c.provider}-${c.id}`);
+const aiKey = (c) => (c.kind === 'yt' ? `yt-${c.id}` : c.kind === 'mine' ? `mine-${c.name}` : `${c.provider}-${c.id}`);
 /** "0:12 ← clip B 3:10–3:16" */
 export const aiPickLine = (p) => `${fmtDur(p.at_s)} ← ${t('br.aiClip', { l: p.clip_label })} ${clock(p.from_s)}–${clock(p.to_s)}`;
 /** Nhận 1 đề xuất: tải đúng đoạn bản nét → mục b-roll cho Studio (YouTube: theo dõi việc tải vào kho). */
@@ -833,7 +836,7 @@ function aiTray({ editId, lines, current, onInsert, body }) {
     try {
       const cur = typeof current === 'function' ? current() : current;
       const r = await fetch(`/api/edits/${encodeURIComponent(editId)}/broll/ai`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: sig,
-        body: JSON.stringify({ clips: clips.map((c) => (c.kind === 'yt' ? { kind: 'yt', id: c.id, title: (c.title || '').slice(0, 300) } : { kind: 'stock', provider: c.provider, id: c.id, title: (c.title || '').slice(0, 300) })), lines: (typeof lines === 'function' ? lines() : lines) || undefined, broll: cur || undefined }) });
+        body: JSON.stringify({ clips: clips.map((c) => (c.kind === 'yt' ? { kind: 'yt', id: c.id, title: (c.title || '').slice(0, 300) } : c.kind === 'mine' ? { kind: 'mine', name: c.name, title: (c.title || '').slice(0, 300) } : { kind: 'stock', provider: c.provider, id: c.id, title: (c.title || '').slice(0, 300) })), lines: (typeof lines === 'function' ? lines() : lines) || undefined, broll: cur || undefined }) });
       const j = await r.json().catch(() => ({}));
       if (r.status === 409 && j.llmOff) {
         prog.remove(); st.textContent = '';
