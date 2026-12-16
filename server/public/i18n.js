@@ -15,6 +15,11 @@
     'update.text': (v) => `Có ${v.n} cập nhật mới cho LumReels${v.first ? ` (${v.first}${v.n > 1 ? ', …' : ''})` : ''}. Tắt app rồi chạy lại `,
     'update.after': ' để cập nhật.',
 
+    'star.text': 'Thấy LumReels hữu ích? Một sao trên GitHub giúp người khác tìm ra nó.',
+    'star.go': 'Star trên GitHub',
+    'star.later': 'Để sau',
+    'star.aria': 'Gợi ý gắn sao cho LumReels',
+
     'tabs.aria': 'Chế độ',
     'tabs.tpl': 'Dựng từ mẫu',
     'tabs.edit': 'Edit video của bạn',
@@ -1192,6 +1197,11 @@
     'update.hide': 'Dismiss',
     'update.text': (v) => `${v.n} new update${S(v.n)} for LumReels${v.first ? ` (${v.first}${v.n > 1 ? ', …' : ''})` : ''}. Quit the app and run `,
     'update.after': ' to update.',
+
+    'star.text': 'Enjoying LumReels? A star on GitHub helps others find it.',
+    'star.go': 'Star on GitHub',
+    'star.later': 'Not now',
+    'star.aria': 'Star LumReels on GitHub',
 
     'tabs.aria': 'Mode',
     'tabs.tpl': 'From a template',

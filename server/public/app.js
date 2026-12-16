@@ -159,6 +159,24 @@
   }
   setTimeout(checkVersion, 1500);
 
+  // ---------- gợi ý gắn sao ----------
+  // Hiện 1 lần, sau khi đã có video dựng xong (job done có out.mp4, cùng cách đếm videosCount của doctor),
+  // nên không hiện lúc mới cài. Bấm "Star" hay "Để sau" đều ghi localStorage → không bao giờ hiện lại. Chỉ là 1 link; không gọi mạng, không theo dõi gì.
+  const STAR_KEY = 'lumreels.starAsk';
+  let starShown = false;
+  function maybeAskStar(jobs) {
+    if (starShown || !jobs.some((j) => j.status === 'done' && j.links?.mp4)) return;
+    try { if (localStorage.getItem(STAR_KEY)) return; } catch { return; }
+    const box = $('#star-ask');
+    if (!box) return;
+    starShown = true;
+    const close = () => { box.hidden = true; try { localStorage.setItem(STAR_KEY, 'done'); } catch { /* bỏ qua */ } };
+    box.querySelector('.sa-go').addEventListener('click', close);
+    box.querySelector('.sa-later').addEventListener('click', close);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    setTimeout(() => { box.hidden = false; }, 1200);
+  }
+
   // ---------- mẫu ----------
   async function loadTemplates() {
     templatesState = 'loading'; renderGrid();
@@ -439,6 +457,7 @@
       (RUNNING.includes(j.status) || j.status === 'error' || j.status === 'waiting_agent')
         ? (await fetch('/api/jobs/' + j.id)).json().catch(() => j) : j));
     renderJobs(detailed);
+    maybeAskStar(jobs);
     clearTimeout(pollTimer);
     if (jobs.some((j) => RUNNING.includes(j.status))) pollTimer = setTimeout(loadJobs, 2000);
     else if (jobs.some((j) => j.status === 'scheduled')) pollTimer = setTimeout(loadJobs, 10000);

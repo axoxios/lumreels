@@ -13,8 +13,7 @@
 </p>
 
 <p align="center">
-  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 160 mẫu phong cách.<br>
-  Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt hoặc tiếng Anh.
+  <b>LumReels biến một đoạn chữ thành video dọc theo một trong hơn 160 mẫu phong cách: AI viết bằng code một cảnh chuyển động mới cho nội dung của bạn rồi xuất MP4 có nhạc và giọng đọc.</b>
 </p>
 
 <p align="center">
@@ -22,11 +21,18 @@
   <br><sub>Hố đen giả định · Mười chất liệu · Poster risograph · Sa mạc xà cừ · Game 3D PS1 · Vệt sáng phơi sáng</sub>
 </p>
 
-<p align="center"><b>Bắt đầu nhanh (Windows):</b> 1. Tải <a href="https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip"><code>LumReels-Setup.zip</code></a> · 2. Giải nén, bấm đúp <code>LumReels-Setup.cmd</code> · 3. Mở LumReels, dán key Anthropic hoặc dùng Claude Code hay model chạy trên máy, rồi làm video đầu tiên.</p>
+**Cài đặt**
+
+- **macOS / Linux:** `curl -fsSL https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh | bash` rồi gõ `lumreels`
+- **Windows:** tải [`LumReels-Setup.zip`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip), giải nén, bấm đúp `LumReels-Setup.cmd`
+
+Sau đó dán key Anthropic, hoặc dùng Claude Code hay model chạy trên máy, rồi làm video đầu tiên. Xem mọi mẫu có tiếng ở **[reels.lumtek.net](https://reels.lumtek.net)** · [Chi tiết cài đặt](#cài-đặt)
 
 ---
 
 ## Làm được gì
+
+Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi **viết một cảnh HTML/SVG/WebGL mới** cho nội dung của bạn, tự xem ảnh xem thử, rồi render ra MP4 1080×1920 có nhạc, tiếng động và giọng đọc tiếng Việt hoặc tiếng Anh.
 
 |  |  |
 |---|---|
@@ -49,6 +55,24 @@
 </p>
 
 ## Cài đặt
+
+### macOS / Linux: một lệnh
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh | bash
+lumreels        # bật app và mở http://127.0.0.1:4400
+```
+
+1. Bộ cài kiểm **Node 22+**, **ffmpeg**, **Chrome hoặc Chromium** và **git**. Trên macOS, thứ còn thiếu được cài qua Homebrew nếu máy đã có (bộ cài không tự cài Homebrew; không có thì nó in lệnh cài từng thứ). Trên Linux dùng `apt`, `dnf` hoặc `pacman`: in đúng lệnh `sudo` sẽ chạy và chỉ chạy khi bạn trả lời `y`.
+2. Clone LumReels vào `~/.lumreels/app` ở **tag phát hành mới nhất** (`v*`), chạy `npm install`, tạo lệnh `lumreels` trong `~/.local/bin`. Bộ cài không sửa file cấu hình shell: nếu `~/.local/bin` chưa có trong `PATH`, nó in dòng cần thêm.
+3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
+
+- Chỉ kiểm, không đổi gì: `curl -fsSL …/install.sh | bash -s -- --dry-run`. Muốn đọc trước: `curl -fsSLO https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh`, đọc `install.sh`, rồi `bash install.sh`.
+- Tuỳ chọn: `--ref v0.6.0` (tag, commit hoặc nhánh), `--dir <thư mục>` (hoặc `LUMREELS_INSTALL_DIR`), `--bin <thư mục>`, `--yes` (không hỏi trước khi `sudo`), `--no-deps` (chỉ báo thứ còn thiếu).
+- Chạy lại an toàn, và đó cũng là cách cập nhật (`lumreels update` làm y vậy từ bản đã cài). Bản clone bạn đã chuyển sang nhánh riêng thì giữ nguyên nhánh đó. Log: `~/.lumreels/install.log`.
+- Linux: nhiều bản phân phối có Node cũ hơn 22. Bộ cài chỉ lấy gói `nodejs` của distro khi gói đó từ 22 trở lên; không thì chỉ bạn sang [nodejs.org](https://nodejs.org/en/download) hoặc `nvm install 22`. Chrome nằm chỗ lạ: `export CHROME_PATH=/đường/dẫn/chrome`.
+- `lumreels <lệnh>` chạy CLI, ví dụ `lumreels templates` hay `lumreels make --template 009 --content "…"`.
+- Gỡ: chuyển video muốn giữ ra khỏi `~/.lumreels/app/jobs`, rồi `rm -rf ~/.lumreels/app ~/.local/bin/lumreels`. Khoá và giọng đọc nằm trong `~/.lumreels`, còn đó tới khi bạn xoá thư mục này.
 
 ### Windows: một file, bấm đúp
 
@@ -73,7 +97,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 **Cho người phát hành (dev):** bộ cài chỉ thấy bản mới khi có tag `v*` trên GitHub. Phát hành: cập nhật `version` trong `package.json`, commit lên `main`, rồi
 `git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Sau đó gắn `LumReels-Setup.zip` (tạo bằng `node install/windows/make-setup-zip.mjs`) vào bản phát hành và dán mã SHA-256 vào ghi chú. Tag theo dạng `vX.Y.Z` (bộ cài sắp theo số phiên bản, `v0.10.0` mới hơn `v0.9.0`).
 
-### Cài thủ công (macOS, Linux, hoặc tự làm trên Windows)
+### Cài thủ công (mọi hệ điều hành)
 
 Cần **Node 22+**, **ffmpeg** và **Google Chrome**.
 
@@ -121,7 +145,7 @@ Bấm **Xoá khoá trong app** thì quay về khoá ở mục 2 hoặc 3 (nếu 
 
 ## Thử với agent của bạn
 
-LumReels có sẵn MCP server (stdio) ở `mcp/server.mjs`. Cài bằng bộ cài Windows thì file nằm ở `%LOCALAPPDATA%\LumReels\app\mcp\server.mjs`; cài tay thì nằm trong thư mục bạn đã clone.
+LumReels có sẵn MCP server (stdio) ở `mcp/server.mjs`. Cài bằng bộ cài macOS/Linux thì file nằm ở `~/.lumreels/app/mcp/server.mjs`, bộ cài Windows thì ở `%LOCALAPPDATA%\LumReels\app\mcp\server.mjs`; cài tay thì nằm trong thư mục bạn đã clone.
 
 **Claude Code**
 
