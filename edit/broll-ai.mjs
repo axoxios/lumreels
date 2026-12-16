@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { run } from '../engine/lib.mjs';
 import { cacheDir, probeMedia, makeThumb, STOCK_NAME_RE, libFile, listLib, addToLib, libDir } from './broll.mjs';
 import { knownItem, safeDownload, fetchStock, fixtureOn, PROVIDERS } from './broll-stock.mjs';
@@ -157,9 +158,27 @@ export function pickFrameTimes(cuts, duration, { min = FRAME_GAP.min, max = FRAM
   return res.map((p) => r2(Math.min(p.t, end)));
 }
 
+/**
+ * ffmpeg huỷ được: khi signal báo huỷ thì giết tiến trình và CHỈ trả về khi tiến trình đã thoát hẳn (sự kiện close),
+ * để file tạm hết bị khoá (Windows) và chỗ chạy chỉ được thả khi việc cũ thật sự dừng. Trả {code, out}.
+ */
+function runFf(args, { signal, timeoutMs = ANALYZE_TIMEOUT } = {}) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) { resolve({ code: -1, out: 'đã huỷ' }); return; }
+    const p = spawn('ffmpeg', args, { windowsHide: true });
+    let out = '';
+    const kill = () => { try { p.kill('SIGKILL'); } catch { /* đã thoát */ } };
+    const timer = setTimeout(() => { out += `\n[quá ${timeoutMs / 1000}s, dừng]`; kill(); }, timeoutMs);
+    signal?.addEventListener('abort', kill, { once: true });
+    p.stdout?.on('data', (d) => { out += d; });
+    p.stderr?.on('data', (d) => { out += d; });
+    p.on('error', (e) => { out += String(e); });
+    p.on('close', (code) => { clearTimeout(timer); signal?.removeEventListener('abort', kill); resolve({ code: code ?? -1, out }); });
+  });
+}
 // ---- ffmpeg: dò cảnh, lấy khung ----------------------------------------------------------------------------------------
 export async function detectScenes(file, limit, { threshold = SCENE_THRESHOLD, signal } = {}) {
-  const r = await run('ffmpeg', ['-hide_banner', '-nostats', '-t', String(limit), '-i', file, '-an', '-vf', `scale=160:-2,select='gt(scene,${threshold})',showinfo`, '-f', 'null', '-'], { timeoutMs: ANALYZE_TIMEOUT, signal });
+  const r = await runFf(['-hide_banner', '-nostats', '-t', String(limit), '-i', file, '-an', '-vf', `scale=160:-2,select='gt(scene,${threshold})',showinfo`, '-f', 'null', '-'], { signal });
   if (signal?.aborted) throw cancelled(); // huỷ: spawn đã giết ffmpeg
   if (r.code !== 0) throw httpErr(422, 'không dò được đổi cảnh: ' + r.out.trim().split(/\r?\n/).pop().slice(0, 160));
   return parseSceneTimes(r.out);
@@ -172,9 +191,9 @@ export async function extractFrames(file, times, dir, tile = TILE, { signal } = 
   for (const f of fs.readdirSync(dir)) if (/^f\d{3}\.jpg$|^tiles\.rgb$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
   const limit = (times[times.length - 1] || 0) + 1;
   const fc = `[0:v]select='${selectExpr(times)}',scale=${tile.w}:${tile.h}:flags=bicubic,setsar=1,format=rgb24,split=2[a][b]`;
-  const r = await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-t', limit.toFixed(2), '-i', file, '-an', '-filter_complex', fc,
+  const r = await runFf(['-hide_banner', '-loglevel', 'error', '-y', '-t', limit.toFixed(2), '-i', file, '-an', '-filter_complex', fc,
     '-map', '[a]', '-fps_mode', 'passthrough', '-f', 'rawvideo', path.join(dir, 'tiles.rgb'),
-    '-map', '[b]', '-fps_mode', 'passthrough', '-q:v', '4', path.join(dir, 'f%03d.jpg')], { timeoutMs: ANALYZE_TIMEOUT, signal });
+    '-map', '[b]', '-fps_mode', 'passthrough', '-q:v', '4', path.join(dir, 'f%03d.jpg')], { signal });
   if (signal?.aborted) throw cancelled();
   if (r.code !== 0) throw httpErr(422, 'không lấy được khung: ' + r.out.trim().split(/\r?\n/).pop().slice(0, 160));
   const size = fs.statSync(path.join(dir, 'tiles.rgb')).size;
@@ -264,7 +283,7 @@ async function fixturePreview(out, { segs = 6, each = 5, signal } = {}) {
     ins.push('-t', String(each), '-f', 'lavfi', '-i', `${s}${s.startsWith('color') ? ':' : '='}s=640x360:r=30`);
     lbl.push(`[${k}:v]`);
   }
-  const r = await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...ins, '-filter_complex', `${lbl.join('')}concat=n=${segs}:v=1:a=0,format=yuv420p[v]`, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', out], { timeoutMs: 120e3, signal });
+  const r = await runFf(['-hide_banner', '-loglevel', 'error', '-y', ...ins, '-filter_complex', `${lbl.join('')}concat=n=${segs}:v=1:a=0,format=yuv420p[v]`, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', out], { timeoutMs: 120e3, signal });
   if (signal?.aborted) throw cancelled();
   if (r.code !== 0) throw new Error('không tạo được clip mẫu: ' + r.out.trim().split(/\r?\n/).pop());
 }

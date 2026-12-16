@@ -668,7 +668,7 @@ const up = async (file, name, headers = {}) => {
     let o4 = (await (await post(`/api/broll/ai/jobs/${c4j.job.id}/cancel`, {})).json()).job; const t4 = Date.now();
     process.env.LUMREELS_BROLL_AI_SLOW = '';
     while (o4.stopping && Date.now() - t4 < 30e3) { await new Promise((r) => setTimeout(r, 50)); o4 = (await (await fetch(base + `/api/broll/ai/jobs/${c4j.job.id}`)).json()).job; }
-    check(o4.state === 'cancelled' && o4.errKey === 'aiCancelled' && !fs.existsSync(path.join(B.cacheDir(), 'ai', 'yt-fx000000004')), 'việc huỷ giữa chừng: không để lại thư mục cache, lỗi có mã aiCancelled');
+    check(o4.state === 'cancelled' && o4.errKey === 'aiCancelled' && !fs.existsSync(path.join(B.cacheDir(), 'ai', 'yt-fx000000004')), `việc huỷ giữa chừng: không để lại thư mục cache, lỗi có mã aiCancelled (${o4.state} ${o4.errKey} ${o4.step} ${fs.existsSync(path.join(B.cacheDir(), 'ai', 'yt-fx000000004')) ? fs.readdirSync(path.join(B.cacheDir(), 'ai', 'yt-fx000000004')).join(',') : 'không còn'})`);
     // dọn cache khi khởi động: mục cũ hơn 14 ngày + thư mục rỗng
     {
       const aiRoot = path.join(B.cacheDir(), 'ai');
