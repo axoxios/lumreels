@@ -69,7 +69,7 @@ lumreels        # starts the app and opens http://127.0.0.1:4400
 
 - Check only, change nothing: `curl -fsSL …/install.sh | bash -s -- --dry-run`. Prefer to read it first: `curl -fsSLO https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh`, read `install.sh`, then `bash install.sh`.
 - Options: `--ref v0.6.0` (tag, commit or branch), `--dir <path>` (or `LUMREELS_INSTALL_DIR`), `--bin <path>`, `--yes` (no questions before `sudo`), `--no-deps` (only report missing tools).
-- Safe to re-run, and that is how you update (`lumreels update` does the same from the installed copy). A clone you switched to your own branch stays on that branch. Log: `~/.lumreels/install.log`.
+- Safe to re-run, and that is how you update. `lumreels update` does the same from the installed copy, once that copy includes `install/unix/install.sh` (releases after v0.6.0; on v0.6.0 run the one-line command again). A clone you switched to your own branch stays on that branch. Log: `~/.lumreels/install.log`.
 - Linux: many distros ship a Node older than 22. The installer only takes the distro's `nodejs` package when it is 22 or newer; otherwise it points you to [nodejs.org](https://nodejs.org/en/download) or `nvm install 22`. Chrome installed somewhere unusual: `export CHROME_PATH=/path/to/chrome`.
 - `lumreels <command>` runs the CLI, for example `lumreels templates` or `lumreels make --template 009 --content "…"`.
 - Uninstall: move any videos you want to keep out of `~/.lumreels/app/jobs`, then `rm -rf ~/.lumreels/app ~/.local/bin/lumreels`. Keys and voices stay in `~/.lumreels` until you delete it.

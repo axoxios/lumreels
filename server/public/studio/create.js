@@ -383,6 +383,8 @@ async function loadList() {
   try { list = await fetch('/api/edits').then((r) => r.json()); } catch { return; }
   S.list = Array.isArray(list) ? list : [];
   renderList();
+  // có bản đã xuất → app.js có thể hiện gợi ý gắn sao (1 lần)
+  if (S.list.some((v) => v.status === 'done' && v.links?.out)) window.dispatchEvent(new CustomEvent('lumreels:video-done'));
 }
 const viewStyleName = (v) => { const s = styleById(v.style); return s ? styleName(s) : v.styleName || v.style; };
 function renderList() {

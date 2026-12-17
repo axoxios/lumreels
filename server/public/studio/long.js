@@ -816,6 +816,7 @@ function candCard(c, v) {
     const label = r.status === 'building' ? t('lg.reel.building', { p: pct }) : t('lg.reel.' + r.status) === 'lg.reel.' + r.status ? r.status : t('lg.reel.' + r.status);
     rr.append(el('span', 'st ' + (r.status === 'done' ? 'done' : r.status === 'error' ? 'error' : 'run'), label));
     if (r.status === 'building') { const bar = el('div', 'cr-bar'); const i = el('i'); i.style.transform = `scaleX(${pct / 100})`; bar.append(i); rr.append(bar); }
+    if (r.status === 'done') window.dispatchEvent(new CustomEvent('lumreels:video-done')); // gợi ý gắn sao (app.js, 1 lần)
     if (r.status === 'done' && r.studio && /^#\/edit\/[\w-]+$/.test(r.studio)) { const a = el('a', 'btn pri sm', null, { href: r.studio, 'data-k': 'studio' }); a.append(icon('film'), el('span', null, t('lg.openStudio'))); rr.append(a); }
     if (r.error) rr.append(el('span', 'err', I.srv(r.error)));
     if (r.editId) rr.append(el('button', 'log-btn', t('lg.log'), { type: 'button', 'data-log-kind': 'edit', 'data-log-id': r.editId }));

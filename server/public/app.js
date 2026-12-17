@@ -160,22 +160,34 @@
   setTimeout(checkVersion, 1500);
 
   // ---------- gợi ý gắn sao ----------
-  // Hiện 1 lần, sau khi đã có video dựng xong (job done có out.mp4, cùng cách đếm videosCount của doctor),
-  // nên không hiện lúc mới cài. Bấm "Star" hay "Để sau" đều ghi localStorage → không bao giờ hiện lại. Chỉ là 1 link; không gọi mạng, không theo dõi gì.
+  // Hiện 1 lần, sau khi đã có video dựng xong: job mẫu done có out.mp4 (cùng cách đếm videosCount của doctor), hoặc bản
+  // Edit / reel cắt từ clip dài đã xuất (studio báo qua sự kiện 'lumreels:video-done'). Không hiện lúc mới cài.
+  // Bấm "Star", "Để sau" hoặc Esc (khi không có hộp thoại nào mở) đều ghi localStorage → không bao giờ hiện lại.
+  // Chỉ là 1 link; không gọi mạng ra ngoài, không theo dõi gì.
   const STAR_KEY = 'lumreels.starAsk';
   let starShown = false;
-  function maybeAskStar(jobs) {
-    if (starShown || !jobs.some((j) => j.status === 'done' && j.links?.mp4)) return;
+  function askStar() {
+    if (starShown) return;
     try { if (localStorage.getItem(STAR_KEY)) return; } catch { return; }
     const box = $('#star-ask');
     if (!box) return;
     starShown = true;
-    const close = () => { box.hidden = true; try { localStorage.setItem(STAR_KEY, 'done'); } catch { /* bỏ qua */ } };
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || box.hidden) return;
+      // Esc đang dùng để đóng hộp thoại / ô nhập khác thì để yên
+      if (!box.contains(e.target) && (document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable="true"]'))) return;
+      close();
+    };
+    const close = () => { box.hidden = true; document.removeEventListener('keydown', onKey); try { localStorage.setItem(STAR_KEY, 'done'); } catch { /* bỏ qua */ } };
     box.querySelector('.sa-go').addEventListener('click', close);
     box.querySelector('.sa-later').addEventListener('click', close);
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.addEventListener('keydown', onKey);
     setTimeout(() => { box.hidden = false; }, 1200);
   }
+  function maybeAskStar(jobs) { if (jobs.some((j) => j.status === 'done' && j.links?.mp4)) askStar(); }
+  window.addEventListener('lumreels:video-done', askStar);
+  // bản Edit đã xuất từ phiên trước (tab Edit chưa mở thì studio chưa nạp danh sách)
+  fetch('/api/edits').then((r) => (r.ok ? r.json() : [])).then((l) => { if (Array.isArray(l) && l.some((v) => v.status === 'done' && v.links?.out)) askStar(); }).catch(() => { /* bỏ qua */ });
 
   // ---------- mẫu ----------
   async function loadTemplates() {

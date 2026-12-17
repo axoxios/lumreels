@@ -69,7 +69,7 @@ lumreels        # bật app và mở http://127.0.0.1:4400
 
 - Chỉ kiểm, không đổi gì: `curl -fsSL …/install.sh | bash -s -- --dry-run`. Muốn đọc trước: `curl -fsSLO https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh`, đọc `install.sh`, rồi `bash install.sh`.
 - Tuỳ chọn: `--ref v0.6.0` (tag, commit hoặc nhánh), `--dir <thư mục>` (hoặc `LUMREELS_INSTALL_DIR`), `--bin <thư mục>`, `--yes` (không hỏi trước khi `sudo`), `--no-deps` (chỉ báo thứ còn thiếu).
-- Chạy lại an toàn, và đó cũng là cách cập nhật (`lumreels update` làm y vậy từ bản đã cài). Bản clone bạn đã chuyển sang nhánh riêng thì giữ nguyên nhánh đó. Log: `~/.lumreels/install.log`.
+- Chạy lại an toàn, và đó cũng là cách cập nhật. `lumreels update` làm y vậy từ bản đã cài, khi bản đó đã có `install/unix/install.sh` (các bản phát hành sau v0.6.0; đang ở v0.6.0 thì chạy lại lệnh một dòng). Bản clone bạn đã chuyển sang nhánh riêng thì giữ nguyên nhánh đó. Log: `~/.lumreels/install.log`.
 - Linux: nhiều bản phân phối có Node cũ hơn 22. Bộ cài chỉ lấy gói `nodejs` của distro khi gói đó từ 22 trở lên; không thì chỉ bạn sang [nodejs.org](https://nodejs.org/en/download) hoặc `nvm install 22`. Chrome nằm chỗ lạ: `export CHROME_PATH=/đường/dẫn/chrome`.
 - `lumreels <lệnh>` chạy CLI, ví dụ `lumreels templates` hay `lumreels make --template 009 --content "…"`.
 - Gỡ: chuyển video muốn giữ ra khỏi `~/.lumreels/app/jobs`, rồi `rm -rf ~/.lumreels/app ~/.local/bin/lumreels`. Khoá và giọng đọc nằm trong `~/.lumreels`, còn đó tới khi bạn xoá thư mục này.

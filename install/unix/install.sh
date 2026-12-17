@@ -37,6 +37,7 @@ main() {
   local INSTALL_DIR="${LUMREELS_INSTALL_DIR:-$HOME/.lumreels/app}"
   local BIN_DIR="${LUMREELS_BIN_DIR:-$HOME/.local/bin}"
   local REF="" DRY_RUN=0 YES=0 NO_DEPS=0
+  local ORIG_PATH="$PATH"   # PATH as the user's shell has it (this run may add a Node folder to it)
   local MIN_NODE=22 MIN_FREE_GB=3
 
   while [ $# -gt 0 ]; do
@@ -61,9 +62,13 @@ main() {
   done
   case "$INSTALL_DIR" in "~"/*) INSTALL_DIR="$HOME/${INSTALL_DIR#\~/}" ;; esac
   case "$BIN_DIR" in "~"/*) BIN_DIR="$HOME/${BIN_DIR#\~/}" ;; esac
+  # relative --dir / --bin: make them absolute, the launcher runs from anywhere
+  case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$PWD/${INSTALL_DIR#./}" ;; esac
+  case "$BIN_DIR" in /*) ;; *) BIN_DIR="$PWD/${BIN_DIR#./}" ;; esac
 
+  # the log lives with the user data (~/.lumreels), never next to a custom --dir
   local BASE_DIR LOG_FILE
-  BASE_DIR="$(dirname "$INSTALL_DIR")"
+  BASE_DIR="${LUMREELS_HOME:-$HOME/.lumreels}"
   LOG_FILE="$BASE_DIR/install.log"
   FAILED=0
   WARNED=0
@@ -95,6 +100,8 @@ main() {
     if [ -d "$BASE_DIR" ]; then "$@" </dev/null >>"$LOG_FILE" 2>&1; else "$@" </dev/null >/dev/null 2>&1; fi
   }
   have() { command -v "$1" >/dev/null 2>&1; }
+  sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for the shell, single quotes
+  dq() { printf '%s' "$1" | sed 's/[\\"$`]/\\&/g'; }                    # escape for inside double quotes
   # ask <question>: y/N on the terminal (works under curl | bash via /dev/tty). --yes answers y; no terminal answers n.
   ask() {
     [ "$YES" = 1 ] && return 0
@@ -141,8 +148,11 @@ main() {
     return 1
   }
   # latest vX.Y.Z tag on the remote, or nothing
+  # (exit 2 = could not ask the remote, which is not the same as "no tag")
   latest_tag() {
-    git ls-remote --tags --refs "$REPO" 'v*' 2>/dev/null | sed -n 's#.*refs/tags/##p' |
+    local out
+    out="$(git ls-remote --tags --refs "$REPO" 'v*' 2>/dev/null)" || return 2
+    printf '%s\n' "$out" | sed -n 's#.*refs/tags/##p' |
       awk -F'[v.-]' '/^v[0-9]+(\.[0-9]+)*$/ { k = sprintf("%06d%06d%06d", $2, $3, $4); if (k > best) { best = k; tag = $0 } } END { if (tag != "") print tag }'
   }
 
@@ -152,9 +162,14 @@ main() {
     if have apt-get; then PM=apt; elif have dnf; then PM=dnf; elif have pacman; then PM=pacman; fi
     if [ "$(id -u)" != 0 ]; then SUDO=sudo; have sudo || PM=""; fi
   fi
+  # fresh machines / containers have an empty apt cache until `apt-get update`: assume the usual names then
+  local APT_EMPTY=0
+  if [ "$PM" = apt ] && [ -z "$(apt-cache pkgnames 2>/dev/null | head -n 1)" ]; then APT_EMPTY=1; fi
   pm_has() { # pm_has <package>: the package manager knows this package
     case "$PM" in
-      apt) apt-cache show "$1" >/dev/null 2>&1 ;;
+      apt)
+        if [ "$APT_EMPTY" = 1 ]; then case "$1" in ffmpeg|chromium|git) return 0 ;; *) return 1 ;; esac; fi
+        apt-cache show "$1" >/dev/null 2>&1 ;;
       dnf) dnf -q info "$1" >/dev/null 2>&1 ;;
       pacman) pacman -Si "$1" >/dev/null 2>&1 ;;
       *) return 1 ;;
@@ -206,6 +221,34 @@ main() {
     return 1
   }
   dep_label() { case "$1" in node) echo "Node.js $MIN_NODE+" ;; ffmpeg) echo ffmpeg ;; chrome) echo "Chrome / Chromium" ;; git) echo git ;; esac; }
+  # Node 22+ installed somewhere that is not on PATH (~/.local/bin, Homebrew, nvm, volta): use it for this run
+  find_off_path_node() {
+    local d v
+    for d in "$BIN_DIR" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin "$HOME/.volta/bin" "$HOME"/.nvm/versions/node/v*/bin; do
+      [ -x "$d/node" ] || continue
+      v="$("$d/node" -p 'process.versions.node.split(".")[0]' 2>/dev/null)" || continue
+      case "$v" in ''|*[!0-9]*) continue ;; esac
+      [ "$v" -ge "$MIN_NODE" ] && { echo "$d"; return 0; }
+    done
+    return 1
+  }
+  # is $INSTALL_DIR a LumReels clone (and not some other repo the user pointed --dir at)?
+  is_lumreels_clone() {
+    grep -q '"name": *"lumreels"' "$INSTALL_DIR/package.json" 2>/dev/null || return 1
+    local url
+    url="$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null)" || return 1
+    case "$url" in "$REPO"|*/lumreels|*/lumreels.git|*/lumreels/|*:lumreels.git) return 0 ;; esac
+    # same repo spelled differently (git on Windows rewrites /c/… as C:/…; a fork or mirror passed via LUMREELS_REPO)
+    [ "${url##*/}" = "${REPO##*/}" ]
+  }
+  # npm rewrites package-lock.json on many machines (another npm version). The file is generated, and a
+  # modified copy blocks `git checkout <new tag>`, so put it back to the committed version.
+  restore_lock() {
+    git -C "$INSTALL_DIR" ls-files --error-unmatch package-lock.json >/dev/null 2>&1 || return 0
+    git -C "$INSTALL_DIR" diff --quiet -- package-lock.json 2>/dev/null && return 0
+    run git git -C "$INSTALL_DIR" checkout -- package-lock.json
+  }
+  clone_dirty() { [ -n "$(git -C "$INSTALL_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; }
 
   # ---------- start ----------
   if [ "$DRY_RUN" = 0 ]; then mkdir -p "$BASE_DIR" 2>/dev/null || true; fi
@@ -266,7 +309,16 @@ main() {
 
   # ---- 2. dependencies ----
   say head "2. Required tools"
-  local dep detail p planned="" pkgs="" brew_formulae="" brew_casks=""
+  local nm=""; nm="$(node_major 2>/dev/null)" || nm=""
+  case "$nm" in ''|*[!0-9]*) nm=0 ;; esac
+  if [ "$nm" -lt "$MIN_NODE" ]; then
+    local nd
+    if nd="$(find_off_path_node)"; then
+      PATH="$nd:$PATH"; export PATH
+      say warn "Using Node from $nd, which is not on your PATH" "Add it to PATH (the lumreels command remembers it either way): export PATH=\"$(dq "$nd"):\$PATH\""
+    fi
+  fi
+  local dep detail p planned="" pkgs="" brew_formulae="" brew_casks="" declined=0
   for dep in node ffmpeg chrome git; do
     if detail="$(dep_ok "$dep")"; then say ok "$(dep_label "$dep"): $detail"; continue; fi
     local why=""; [ -n "$detail" ] && why=" ($detail)"
@@ -319,12 +371,13 @@ main() {
       [ "$rc" = 0 ] && { $install_cmd <"$tty_in" || rc=$?; }
       [ "$rc" = 0 ] || say warn "Package install exited with code $rc"
     else
+      declined=1
       say fail "Skipped installing$pkgs" "Run it yourself, then run this installer again: ${update_cmd:+$update_cmd && }$install_cmd"
     fi
   fi
 
   # re-check after installing
-  if [ "$DRY_RUN" = 0 ] && [ "$NO_DEPS" = 0 ] && [ -n "$planned" ]; then
+  if [ "$DRY_RUN" = 0 ] && [ "$NO_DEPS" = 0 ] && [ "$declined" = 0 ] && [ -n "$planned" ]; then
     hash -r 2>/dev/null || true
     for dep in $planned; do
       if detail="$(dep_ok "$dep")"; then say ok "$(dep_label "$dep"): installed ($detail)"
@@ -346,34 +399,60 @@ main() {
   say head "3. LumReels code"
   local want="$REF"
   if [ -z "$want" ]; then
-    find_git && want="$(latest_tag)"
-    if [ -n "$want" ]; then say ok "Latest release: $want"
-    else say warn "No release tag (v*) found: using main, the newest unreleased code" "Pin a version with --ref <tag or commit>"; fi
+    local lt_rc=0
+    if ! find_git; then
+      say plan "git is not installed yet: the latest release is looked up once it is"
+    else
+      want="$(latest_tag)" || lt_rc=$?
+      if [ -n "$want" ]; then say ok "Latest release: $want"
+      elif [ "$lt_rc" = 2 ]; then
+        say fail "Could not ask GitHub for the latest release (network?)" "Check your connection and run again, or pin a version: --ref v0.6.0"
+        [ "$DRY_RUN" = 1 ] || return 1
+      else say warn "No release tag (v*) found: using main, the newest unreleased code" "Pin a version with --ref <tag or commit>"; fi
+    fi
   else
     say info "Installing --ref $want"
   fi
 
-  if [ -d "$INSTALL_DIR/.git" ]; then
-    local branch=""
+  if [ -d "$INSTALL_DIR/.git" ] && ! is_lumreels_clone; then
+    say fail "$INSTALL_DIR is a git repository, but not a LumReels clone (origin: $(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null || echo none))" \
+      "Nothing was changed there. Install elsewhere: --dir <empty folder> (default ~/.lumreels/app)"
+    [ "$DRY_RUN" = 1 ] || return 1
+  elif [ -d "$INSTALL_DIR/.git" ]; then
+    local branch="" cur=""
     branch="$(git -C "$INSTALL_DIR" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+    cur="$(git -C "$INSTALL_DIR" describe --tags --always 2>/dev/null || echo '?')"
     if [ -z "$REF" ] && [ -n "$branch" ] && [ "$branch" != main ]; then
-      # someone switched this clone to their own branch: keep it, just fast-forward it
+      # someone switched this clone to their own branch: keep it, just fast-forward it (their lock file is theirs)
       if ! git -C "$INSTALL_DIR" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then say ok "Found $INSTALL_DIR on local branch $branch (no upstream): kept as is"
       elif [ "$DRY_RUN" = 1 ]; then say plan "Found $INSTALL_DIR on branch $branch → would keep that branch (git pull --ff-only)"
       elif run git git -C "$INSTALL_DIR" pull --ff-only --quiet; then say ok "Updated $INSTALL_DIR (kept branch $branch)"
-      else say warn "Could not update branch $branch (local changes or offline), keeping the current code" "cd \"$INSTALL_DIR\" && git stash && git pull && git stash pop"; fi
+      else
+        say fail "Could not update branch $branch (local changes, diverged, or offline): still on $cur" "cd \"$INSTALL_DIR\" && git status   (then git stash && git pull && git stash pop)"
+        return 1
+      fi
     elif [ "$DRY_RUN" = 1 ]; then
-      say plan "Found $INSTALL_DIR → would update to ${want:-main} (git fetch + checkout)"
+      say plan "Found $INSTALL_DIR at $cur → would update to ${want:-main} (git fetch + checkout)"
+      git -C "$INSTALL_DIR" diff --quiet -- package-lock.json 2>/dev/null || say plan "package-lock.json was rewritten by npm → would reset it first"
     else
       local ok=1 target="${want:-main}"
-      run git git -C "$INSTALL_DIR" fetch --quiet --tags origin || ok=0
+      restore_lock
+      if clone_dirty; then
+        say fail "$INSTALL_DIR has local changes, so it cannot move to $target: still on $cur" "cd \"$INSTALL_DIR\" && git status   (git stash sets the changes aside), then run the installer again"
+        return 1
+      fi
+      # --force: a release tag that was moved on GitHub replaces the old local one instead of failing forever
+      run git git -C "$INSTALL_DIR" fetch --quiet --tags --force origin || ok=0
       [ "$ok" = 1 ] && { run git git -C "$INSTALL_DIR" checkout --quiet "$target" || ok=0; }
       # a branch (main, or --ref <branch>): pull its newest commits
       if [ "$ok" = 1 ] && git -C "$INSTALL_DIR" symbolic-ref -q HEAD >/dev/null 2>&1; then
         run git git -C "$INSTALL_DIR" pull --ff-only --quiet || ok=0
       fi
-      if [ "$ok" = 1 ]; then say ok "Updated $INSTALL_DIR ($target)"
-      else say warn "Could not update (local changes or offline), keeping the current code" "cd \"$INSTALL_DIR\" && git status"; fi
+      if [ "$ok" = 1 ]; then say ok "Updated $INSTALL_DIR ($cur → $target)"
+      else
+        say fail "Could not update to $target (offline, or --ref does not exist): still on $cur" "Details in $LOG_FILE. Check: cd \"$INSTALL_DIR\" && git status"
+        return 1
+      fi
     fi
   elif [ ! -e "$INSTALL_DIR" ] || [ -z "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
     if [ "$DRY_RUN" = 1 ]; then say plan "Would run: git clone $REPO \"$INSTALL_DIR\"${want:+ and check out $want}"
@@ -396,8 +475,21 @@ main() {
     if [ -d "$INSTALL_DIR/node_modules/hyperframes" ]; then say plan "node_modules found → would re-run npm install (quick, fills in what is missing)"
     else say plan "Would run: npm install (about 300 MB, 2–5 minutes)"; fi
   else
-    say info "Running npm install (first time takes 2–5 minutes)…"
-    if (cd "$INSTALL_DIR" && run npm npm install --no-audit --no-fund); then say ok "Libraries and fonts installed"
+    local npm_ok=0
+    if [ ! -d "$INSTALL_DIR/node_modules" ] && [ -f "$INSTALL_DIR/package-lock.json" ]; then
+      # first install: npm ci installs exactly the locked versions and never rewrites the lock
+      say info "Running npm ci (first time takes 2–5 minutes)…"
+      (cd "$INSTALL_DIR" && run npm npm ci --no-audit --no-fund) && npm_ok=1
+      [ "$npm_ok" = 1 ] || say info "npm ci did not work (see log), trying npm install…"
+    fi
+    if [ "$npm_ok" = 0 ]; then
+      say info "Running npm install…"
+      (cd "$INSTALL_DIR" && run npm npm install --no-audit --no-fund) && npm_ok=1
+    fi
+    if [ "$npm_ok" = 1 ]; then
+      say ok "Libraries and fonts installed"
+      # keep the clone clean so the next update can switch versions
+      restore_lock
     else say fail "npm install failed" "See $LOG_FILE. Retry: cd \"$INSTALL_DIR\" && npm install"; return 1; fi
   fi
 
@@ -410,18 +502,21 @@ main() {
     say plan "Would write $launcher (starts the app and opens your browser)"
   else
     mkdir -p "$BIN_DIR"
-    if write_launcher "$launcher" "$INSTALL_DIR" "$marker" && chmod 755 "$launcher"; then say ok "Wrote $launcher"
+    local node_dir=""; node_dir="$(dirname "$(command -v node)")" 2>/dev/null || node_dir=""
+    if write_launcher "$launcher" "$INSTALL_DIR" "$marker" "$node_dir" && chmod 755 "$launcher"; then say ok "Wrote $launcher"
     else say fail "Could not write $launcher" "Start the app with: cd \"$INSTALL_DIR\" && npm start"; fi
   fi
   local on_path=0
-  case ":$PATH:" in *":$BIN_DIR:"*) on_path=1 ;; esac
+  case ":$ORIG_PATH:" in *":$BIN_DIR:"*) on_path=1 ;; esac
   if [ "$on_path" = 0 ]; then
     local rc_file="$HOME/.bashrc"
     [ "$OS" = Darwin ] && rc_file="$HOME/.bash_profile"
     case "${SHELL:-}" in */zsh) rc_file="$HOME/.zshrc" ;; */fish) rc_file="" ;; esac
     say info "$BIN_DIR is not on your PATH. This installer does not edit shell files; to add it:"
-    if [ -n "$rc_file" ]; then say info "  echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> $rc_file && export PATH=\"$BIN_DIR:\$PATH\""
-    else say info "  fish_add_path $BIN_DIR"; fi
+    local line
+    line="export PATH=\"$(dq "$BIN_DIR"):\$PATH\""
+    if [ -n "$rc_file" ]; then say info "  echo $(sq "$line") >> $(sq "$rc_file") && $line"
+    else say info "  fish_add_path $(sq "$BIN_DIR")"; fi
   fi
 
   # ---- summary ----
@@ -442,9 +537,10 @@ main() {
 
 # The launcher written to ~/.local/bin/lumreels. Its own code, not a copy from the repo, so it also works
 # when the installed tag is older than this installer.
-write_launcher() { # write_launcher <file> <app dir> <marker>
-  local q
+write_launcher() { # write_launcher <file> <app dir> <marker> [node dir]
+  local q qn
   q="$(printf '%s' "$2" | sed "s/'/'\\\\''/g")"
+  qn="$(printf '%s' "${4:-}" | sed "s/'/'\\\\''/g")"
   cat >"$1" <<EOF
 #!/bin/sh
 $3 (written by LumReels install/unix/install.sh; re-running the installer rewrites it)
@@ -452,9 +548,12 @@ $3 (written by LumReels install/unix/install.sh; re-running the installer rewrit
 #   lumreels <command>  run the CLI, e.g. lumreels templates, lumreels make --template 009 --content "…"
 #   lumreels update     re-run the installer from the installed copy (updates to the latest release)
 APP_DIR='$q'
+NODE_DIR='$qn'
 EOF
   cat >>"$1" <<'EOF'
 [ -n "${LUMREELS_APP_DIR:-}" ] && APP_DIR="$LUMREELS_APP_DIR"
+# the Node the installer used (it may not be on PATH in every shell, e.g. ~/.local/bin or nvm)
+if [ -n "$NODE_DIR" ] && [ -x "$NODE_DIR/node" ]; then PATH="$NODE_DIR:$PATH"; export PATH; fi
 PORT="${PORT:-4400}"
 URL="http://127.0.0.1:$PORT/"
 if [ ! -f "$APP_DIR/server/server.mjs" ]; then
