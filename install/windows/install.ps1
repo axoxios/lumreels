@@ -79,6 +79,14 @@ function Get-LatestTag {
   return ''
 }
 
+# npm (bản khác) hay tự ghi lại package-lock.json. File sinh ra, nhưng để ở trạng thái đã sửa thì git checkout/pull
+# bị chặn và bộ cài không bao giờ lên bản mới → trả về bản đã commit (trước khi cập nhật và sau npm install).
+function Restore-Lock {
+  if ((Invoke-Native 'git' 'git' @('-C', $InstallDir, 'ls-files', '--error-unmatch', 'package-lock.json')).code -ne 0) { return }
+  if ((Invoke-Native 'git' 'git' @('-C', $InstallDir, 'diff', '--quiet', '--', 'package-lock.json')).code -eq 0) { return }
+  Invoke-Native 'git' 'git' @('-C', $InstallDir, 'checkout', '--', 'package-lock.json') | Out-Null
+}
+
 function Update-SessionPath {
   $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
   $user = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -259,14 +267,21 @@ function Invoke-Main {
   if ($isGit) {
     if ($DryRun) { Say 'plan' ("Đã có ở $InstallDir → sẽ cập nhật " + $(if ($want) { "về $want (git fetch + checkout)" } else { '(git pull --ff-only)' })) }
     else {
+      $cur = ((Invoke-Native 'git' 'git' @('-C', $InstallDir, 'describe', '--tags', '--always')).out | Select-Object -First 1)
+      Restore-Lock
       if ($want) {
-        $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'fetch', '--quiet', '--tags', 'origin')
+        # --force: tag phát hành bị dời trên GitHub thì thay tag cũ trên máy, không lỗi mãi
+        $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'fetch', '--quiet', '--tags', '--force', 'origin')
         if ($c.code -eq 0) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'checkout', '--quiet', $want) }
         # -Ref là tên nhánh: checkout xong thì kéo bản mới của nhánh đó
         if ($c.code -eq 0 -and (Invoke-Native 'git' 'git' @('-C', $InstallDir, 'symbolic-ref', '-q', 'HEAD')).code -eq 0) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only', '--quiet') }
       } else { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only') }
       if ($c.code -eq 0) { Say 'ok' ("Đã cập nhật mã ở $InstallDir" + $(if ($want) { " ($want)" } else { '' })) }
-      else { Say 'warn' 'Không cập nhật được (máy có sửa tay hoặc mất mạng), dùng bản đang có' "Tự gộp: cd `"$InstallDir`"; git stash; git pull; git stash pop" }
+      else {
+        # cập nhật hỏng thì báo lỗi, không báo "Cài xong" (người dùng tưởng đã lên bản mới)
+        Say 'fail' "Không cập nhật được (máy có sửa tay, mất mạng, hoặc -Ref không có): vẫn ở bản $cur" "Xem: cd `"$InstallDir`"; git status. Cất phần sửa: git stash, rồi chạy lại bộ cài."
+        return 1
+      }
     }
   } elseif ($isEmpty) {
     if ($DryRun) { Say 'plan' ("Sẽ tải mã: git clone $Repo `"$InstallDir`"" + $(if ($want) { " rồi checkout $want" } else { '' })) }
@@ -292,7 +307,7 @@ function Invoke-Main {
     try {
       Say 'info' 'Đang chạy npm install (lần đầu mất 2–5 phút)…'
       $code = (Invoke-Native 'npm' 'npm.cmd' @('install', '--no-audit', '--no-fund')).code
-      if ($code -eq 0) { Say 'ok' 'Đã cài thư viện + font tiếng Việt' }
+      if ($code -eq 0) { Say 'ok' 'Đã cài thư viện + font tiếng Việt'; Restore-Lock }
       else { Say 'fail' "npm install lỗi (mã $code)" "Xem install.log. Thử lại: cd `"$InstallDir`"; npm install" ; return 1 }
     } finally { Pop-Location }
   }

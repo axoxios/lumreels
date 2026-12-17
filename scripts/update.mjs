@@ -13,6 +13,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (args, timeout = 15000) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout, windowsHide: true });
 
+// npm (bản khác trên máy người dùng) hay tự ghi lại package-lock.json. File này sinh ra từ package.json, nhưng để
+// ở trạng thái đã sửa thì git pull/checkout bị chặn và app không bao giờ lên bản mới → trả về bản đã commit.
+const LOCK = 'package-lock.json';
+export function restoreLock() {
+  if (git(['ls-files', '--error-unmatch', LOCK], 5000).status !== 0) return false;
+  if (git(['diff', '--quiet', '--', LOCK], 5000).status === 0) return false;
+  return git(['checkout', '--', LOCK], 10000).status === 0;
+}
+
 export function checkUpdate({ fetch = true } = {}) {
   if (!fs.existsSync(path.join(ROOT, '.git'))) return { ok: false, reason: 'Không phải bản clone git (tải zip?), không tự kiểm được bản mới' };
   if (git(['--version'], 5000).status !== 0) return { ok: false, reason: 'Máy chưa có git' };
@@ -24,13 +33,15 @@ export function checkUpdate({ fetch = true } = {}) {
   }
   const behind = Number(git(['rev-list', '--count', 'HEAD..@{u}']).stdout.trim()) || 0;
   const ahead = Number(git(['rev-list', '--count', '@{u}..HEAD']).stdout.trim()) || 0;
-  const dirty = git(['status', '--porcelain', '--untracked-files=no']).stdout.trim().length > 0;
+  // package-lock.json bị npm ghi lại không tính là "sửa tay": applyUpdate tự trả nó về trước khi pull
+  const dirty = git(['status', '--porcelain', '--untracked-files=no']).stdout.split(/\r?\n/).filter((l) => l.trim() && l.slice(3) !== LOCK).length > 0;
   const changes = behind ? git(['log', '--format=%s', '-n', '8', 'HEAD..@{u}']).stdout.trim().split(/\r?\n/).filter(Boolean) : [];
   return { ok: true, behind, ahead, dirty, upstream: up.stdout.trim(), changes, checkedAt: new Date().toISOString() };
 }
 
 export function applyUpdate(log = console.log) {
   const before = git(['rev-parse', 'HEAD']).stdout.trim();
+  restoreLock();
   const pull = git(['pull', '--ff-only', '--quiet'], 120000);
   if (pull.status !== 0) return { ok: false, error: (pull.stderr || pull.stdout || '').trim().slice(-400) };
   const changed = git(['diff', '--name-only', before, 'HEAD']).stdout.split(/\r?\n/);
@@ -38,6 +49,7 @@ export function applyUpdate(log = console.log) {
     log('Thư viện thay đổi, đang chạy npm install…');
     const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32', timeout: 15 * 60 * 1000 });
     if (npm.status !== 0) return { ok: false, error: 'npm install lỗi, chạy tay: npm install' };
+    restoreLock(); // giữ bản clone sạch để lần cập nhật sau không bị chặn
   }
   return { ok: true, files: changed.filter(Boolean).length };
 }

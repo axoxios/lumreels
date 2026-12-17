@@ -13,8 +13,7 @@
 </p>
 
 <p align="center">
-  <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 160+ visual styles.<br>
-  No stock footage and no drag-and-drop templates. The AI reads a written description of the style and <b>codes a brand-new HTML/SVG/WebGL scene</b> for your content. Then it renders an MP4 with music, sound effects and an English or Vietnamese voice-over.
+  <b>LumReels turns a piece of text into a vertical video in one of 160+ styles: the AI codes a brand-new animated scene for your words and renders it to MP4 with music and voice-over.</b>
 </p>
 
 <p align="center">
@@ -22,11 +21,18 @@
   <br><sub>Black hole · Ten materials · Risograph poster · Nacre desert · PS1 low-poly game · Long-exposure light trails</sub>
 </p>
 
-<p align="center"><b>Quick start (Windows):</b> 1. Download <a href="https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip"><code>LumReels-Setup.zip</code></a> · 2. Extract it and double-click <code>LumReels-Setup.cmd</code> · 3. Open LumReels, paste an Anthropic key or use Claude Code or a local model, and make your first video.</p>
+**Install**
+
+- **macOS / Linux:** `curl -fsSL https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh | bash` then run `lumreels`
+- **Windows:** download [`LumReels-Setup.zip`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip), extract it, double-click `LumReels-Setup.cmd`
+
+Then paste an Anthropic key, or use Claude Code or a local model, and make your first video. Watch every style with sound on **[reels.lumtek.net](https://reels.lumtek.net)** · [Install details](#install)
 
 ---
 
 ## What it does
+
+No stock footage and no drag-and-drop templates. The AI reads a written description of the style and **codes a brand-new HTML/SVG/WebGL scene** for your content, checks its own preview frames, then renders a 1080×1920 MP4 with music, sound effects and an English or Vietnamese voice-over.
 
 |  |  |
 |---|---|
@@ -49,6 +55,24 @@
 </p>
 
 ## Install
+
+### macOS / Linux: one command
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh | bash
+lumreels        # starts the app and opens http://127.0.0.1:4400
+```
+
+1. The installer checks for **Node 22+**, **ffmpeg**, **Chrome or Chromium** and **git**. On macOS it installs what is missing with Homebrew if you have it (it never installs Homebrew itself; without it you get the command for each tool). On Linux it uses `apt`, `dnf` or `pacman`: it shows the exact `sudo` command and runs it only after you answer `y`.
+2. It clones LumReels into `~/.lumreels/app` at the **latest release tag** (`v*`), runs `npm install`, and writes a small `lumreels` command into `~/.local/bin`. It does not edit your shell profile: if `~/.local/bin` is not on your `PATH`, it prints the line to add.
+3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
+
+- Check only, change nothing: `curl -fsSL …/install.sh | bash -s -- --dry-run`. Prefer to read it first: `curl -fsSLO https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh`, read `install.sh`, then `bash install.sh`.
+- Options: `--ref v0.6.0` (tag, commit or branch), `--dir <path>` (or `LUMREELS_INSTALL_DIR`), `--bin <path>`, `--yes` (no questions before `sudo`), `--no-deps` (only report missing tools).
+- Safe to re-run, and that is how you update. `lumreels update` does the same from the installed copy, once that copy includes `install/unix/install.sh` (releases after v0.6.0; on v0.6.0 run the one-line command again). A clone you switched to your own branch stays on that branch. Log: `~/.lumreels/install.log`.
+- Linux: many distros ship a Node older than 22. The installer only takes the distro's `nodejs` package when it is 22 or newer; otherwise it points you to [nodejs.org](https://nodejs.org/en/download) or `nvm install 22`. Chrome installed somewhere unusual: `export CHROME_PATH=/path/to/chrome`.
+- `lumreels <command>` runs the CLI, for example `lumreels templates` or `lumreels make --template 009 --content "…"`.
+- Uninstall: move any videos you want to keep out of `~/.lumreels/app/jobs`, then `rm -rf ~/.lumreels/app ~/.local/bin/lumreels`. Keys and voices stay in `~/.lumreels` until you delete it.
 
 ### Windows: one file, double-click
 
@@ -73,7 +97,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 **For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub. To release: bump `version` in `package.json`, commit to `main`, then
 `git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Then attach `LumReels-Setup.zip` (built by `node install/windows/make-setup-zip.mjs`) to the release and paste its SHA-256 into the notes. Use `vX.Y.Z` (the installer sorts by version, so `v0.10.0` beats `v0.9.0`).
 
-### Manual install (macOS, Linux, or by hand on Windows)
+### Manual install (any OS)
 
 You need **Node 22+**, **ffmpeg** and **Google Chrome**.
 
@@ -127,7 +151,7 @@ pip install edge-tts           # online fallback for both
 
 ## Try it with your agent
 
-LumReels ships an MCP server (stdio) at `mcp/server.mjs`. With the Windows installer it lives in `%LOCALAPPDATA%\LumReels\app\mcp\server.mjs`; with a manual install, use the folder you cloned.
+LumReels ships an MCP server (stdio) at `mcp/server.mjs`. With the macOS/Linux installer it lives in `~/.lumreels/app/mcp/server.mjs`, with the Windows installer in `%LOCALAPPDATA%\LumReels\app\mcp\server.mjs`; with a manual install, use the folder you cloned.
 
 **Claude Code**
 

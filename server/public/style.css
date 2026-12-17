@@ -168,6 +168,20 @@ dialog a { color: var(--accent); }
 .update-banner .ub-close { background: none; border: 0; color: var(--ink-2); font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
 .update-banner .ub-close:hover { color: var(--ink); background: var(--line); }
 
+/* ---- gợi ý gắn sao: hiện 1 lần sau video đầu tiên, không chặn thao tác ---- */
+.star-ask { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 40; width: min(380px, calc(100vw - 32px)); display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px 12px; padding: 16px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 10%, rgba(0, 0, 0, .45)); animation: star-in .24s ease-out; }
+.star-ask[hidden] { display: none; }
+.star-ask .sa-icon { width: 22px; height: 22px; fill: var(--warn); margin-top: 1px; }
+.star-ask .sa-text { margin: 0; font-size: 15px; line-height: 1.45; }
+.star-ask .sa-actions { grid-column: 2; display: flex; gap: 8px; flex-wrap: wrap; }
+.star-ask .sa-go, .star-ask .sa-later { min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 10px; font-size: 15px; cursor: pointer; text-decoration: none; transition: background .15s, color .15s; }
+.star-ask .sa-go { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.star-ask .sa-go:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+.star-ask .sa-later { background: none; border: 1px solid var(--line); color: var(--ink-2); }
+.star-ask .sa-later:hover { color: var(--ink); background: var(--line); }
+@keyframes star-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 900px) { .star-ask { left: 16px; right: 16px; width: auto; bottom: calc(88px + env(safe-area-inset-bottom)); } }
+
 /* ---- chọn nhiều mẫu ---- */
 .toggle.switch { padding: 0 14px 0 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; }
 .toggle.switch input { appearance: none; -webkit-appearance: none; width: 36px; height: 22px; margin: 0; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); position: relative; cursor: pointer; transition: background .15s, border-color .15s; flex: none; }
