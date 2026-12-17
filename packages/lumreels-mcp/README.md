@@ -1,6 +1,6 @@
 # lumreels-mcp
 
-MCP server (stdio) for [LumReels](https://github.com/lumtekvn/lumreels): let Claude, Codex or any MCP client turn text into vertical 9:16 MP4 reels, with 100+ styles, voice-over, music and captions, rendered on your own computer.
+MCP server (stdio) for [LumReels](https://github.com/lumtekvn/lumreels): let Claude, Codex or any MCP client turn text into vertical 9:16 MP4 reels, with 160+ styles, voice-over, music and captions, rendered on your own computer.
 
 <!-- mcp-name: io.github.lumtekvn/lumreels -->
 
@@ -32,7 +32,7 @@ Any other client (Claude Desktop, Cursor, `.mcp.json`):
 
 In this order, first match wins:
 
-1. `LUMREELS_DIR` environment variable (the folder that contains `mcp/server.mjs`)
+1. `LUMREELS_DIR` environment variable: absolute path of the folder that contains `mcp/server.mjs` (`~/...` works)
 2. `%LOCALAPPDATA%\LumReels\app` (Windows installer)
 3. `~/.lumreels/app`
 

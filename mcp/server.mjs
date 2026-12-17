@@ -67,7 +67,8 @@ async function waitJob(id, ms, startStatus) {
 }
 
 const previews = new Map(); // jobId → Promise preview đang chạy
-const server = new McpServer({ name: 'lumreels', version: '0.2.0' });
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const server = new McpServer({ name: 'lumreels', version: APP_VERSION });
 
 server.registerTool('list_templates', {
   title: 'Danh sách mẫu video',

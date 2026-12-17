@@ -31,6 +31,8 @@ git add packages/lumreels-mcp ; git commit -m "chore(mcp): lumreels-mcp 0.6.0"
 
 `check.mjs` tải schema từ `static.modelcontextprotocol.io` (cần mạng). Không có mạng: tải file schema trước rồi đặt `SERVER_SCHEMA_FILE=<đường dẫn>`.
 
+Lời báo cài trong chế độ dự phòng dẫn tới bộ cài một lệnh macOS/Linux (`main/install/unix/install.sh`, thuộc nhánh growth-funnel) và `releases/latest/download/LumReels-Setup.zip`. Chỉ đăng npm sau khi nhánh đó đã merge và đã tag bản có bộ cài unix, nếu không link curl sẽ 404.
+
 Thứ tự bắt buộc: **npm trước, Registry sau** (Registry đọc `mcpName` trong gói npm đã đăng để xác minh chủ sở hữu).
 
 ### 1. Đăng gói npm (founder tự làm)

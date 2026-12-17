@@ -19,8 +19,31 @@ const writeJson = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2) + '\n
 
 const NAME = 'io.github.lumtekvn/lumreels';
 const REPO = 'https://github.com/lumtekvn/lumreels';
-const DESCRIPTION = 'Turn text into vertical 9:16 MP4 reels: 100+ styles, voice, music, rendered on your own computer.';
+const DESCRIPTION = 'Turn text into vertical 9:16 MP4 reels: 160+ styles, voice, music, rendered on your own computer.';
 const version = readJson(path.join(ROOT, 'package.json')).version;
+const TOOLS_EN = {
+  list_templates: 'List the vertical video styles (built-in and installed packs), filter by category, source or keyword.',
+  get_template: 'Get the full guidance of one style plus the scene-authoring contract, so an agent can write the HTML scene.',
+  create_video: 'Create a video job from a style and your text (one or many styles, now or scheduled).',
+  rewrite_script: 'Rewrite raw text into a script that fits a style\'s content slots, character limits and duration.',
+  submit_scene: 'Submit the HTML scene (and audio plan) an agent wrote for a job.',
+  preview_job: 'Render a 16-frame contact sheet of a job so the agent can look at it and fix the scene.',
+  render_job: 'Render the job to MP4 (1080x1920 by default) and copy it to your output folder.',
+  set_audio: 'Change music, voice-over or sound effects of a rendered video without re-rendering the picture.',
+  get_job: 'Status, errors, MP4/preview paths, API cost and recent log of one job.',
+  list_jobs: 'List the most recent jobs.',
+  list_voices: 'List voice-over voices you can use (preset voices and your own cloned voices).',
+  list_packs: 'List installed .lumpack style packs and their items.',
+  inspect_pack: 'Check a .lumpack file without installing it and report errors, warnings and items.',
+  edit_video: 'Edit your own talking-head clip in a chosen style: cut pauses and retakes, captions, zooms, 9:16 reframe, music.',
+  list_broll_library: 'List the clips in your own b-roll library.',
+  add_broll: 'Add a clip to your b-roll library.',
+  revise_edit: 'Revise a finished edit in plain words ("cut the first 3 seconds", "fewer zooms") without re-analysing.',
+  get_edit: 'Status, current step, MP4 path, revisions and checks of one edit.',
+  cut_long_video: 'Scan a long video (podcast, livestream, up to 4 hours) and pick the moments that work as standalone reels.',
+  get_long: 'Progress of a long-video scan and its scored clip list.',
+  build_reels: 'Build reels from the chosen clips of a long video.',
+};
 
 // 1. version
 const pkgFile = path.join(PKG, 'package.json');
@@ -44,8 +67,10 @@ console.log(`tools.json: ${snap.length} tools`);
 const manifestFile = path.join(PKG, 'mcpb', 'manifest.json');
 const manifest = readJson(manifestFile);
 manifest.version = version;
-// MCPB: mô tả tool ngắn (danh bạ chỉ hiện 1 dòng), lấy câu đầu.
-manifest.tools = snap.map((t) => ({ name: t.name, description: (t.title ? t.title + ': ' : '') + t.description.split(/(?<=\.)\s/)[0].slice(0, 200) }));
+// MCPB: mô tả tool 1 dòng tiếng Anh (danh bạ quốc tế đọc). App thêm tool mới mà chưa có ở đây thì dừng, bắt bổ sung.
+const missing = snap.map((t) => t.name).filter((n) => !TOOLS_EN[n]);
+if (missing.length) { console.error(`Thiếu mô tả tiếng Anh cho tool: ${missing.join(', ')} → thêm vào TOOLS_EN trong sync.mjs`); process.exit(1); }
+manifest.tools = snap.map((t) => ({ name: t.name, description: TOOLS_EN[t.name] }));
 writeJson(manifestFile, manifest);
 
 const files = [['manifest.json', fs.readFileSync(manifestFile)]];

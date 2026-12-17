@@ -63,7 +63,17 @@ async function connect(command, args, env, cwd) {
 }
 const live = await connect(process.execPath, [path.join(ROOT, 'mcp', 'server.mjs')], { ...process.env }, ROOT);
 const liveTools = (await live.client.listTools()).tools.map((t) => t.name);
+check(live.client.getServerVersion()?.version === appVersion, `mcp/server.mjs báo serverInfo.version = ${appVersion}`, live.client.getServerVersion()?.version);
 await live.client.close();
+check([server.description, manifest.description].every((d) => d.includes('160+')), 'mô tả ghi "160+ styles"');
+check(manifest.tools.every((t) => t.description && !/[à-ỹđĐ]/i.test(t.description)), 'mô tả tool trong manifest MCPB là tiếng Anh');
+{
+  const { candidates, locate } = await import('../lib/locate.mjs');
+  const tilde = candidates({ LUMREELS_DIR: '~/lumreels' })[0];
+  check(tilde.dir === path.join(os.homedir(), 'lumreels'), 'LUMREELS_DIR "~/lumreels" mở ~ ra thư mục nhà', tilde.dir);
+  const rel = locate({ LUMREELS_DIR: 'app', LOCALAPPDATA: '' });
+  check(!rel.ok && /absolute path/.test(rel.problems?.[0] || ''), 'LUMREELS_DIR tương đối bị từ chối, báo rõ', rel.problems?.[0]);
+}
 const snapNames = snap.tools.map((t) => t.name);
 check(JSON.stringify(liveTools) === JSON.stringify(snapNames), `tools.json khớp app (${snapNames.length} tool)`);
 
@@ -102,7 +112,7 @@ async function expectFallback(label, command, args, env, cwd) {
   check(JSON.stringify(names) === JSON.stringify(snapNames), `${label}: tools/list vẫn đủ ${names.length} tool`, `server ${info?.name} ${info?.version}`);
   const r = await client.callTool({ name: 'create_video', arguments: { templateId: '009', content: 'x' } });
   const msg = r.content?.[0]?.text || '';
-  check(r.isError === true && msg.includes('https://github.com/lumtekvn/lumreels#install') && msg.includes('LUMREELS_DIR'), `${label}: tool trả isError kèm link cài + LUMREELS_DIR`);
+  check(r.isError === true && msg.includes('https://github.com/lumtekvn/lumreels#install') && msg.includes('LUMREELS_DIR') && msg.includes('install/unix/install.sh | bash') && msg.includes('LumReels-Setup.zip'), `${label}: tool trả isError kèm bộ cài một lệnh + link cài + LUMREELS_DIR`);
   let unknownErr = false;
   try { await client.callTool({ name: 'khong_co', arguments: {} }); } catch { unknownErr = true; }
   check(unknownErr, `${label}: tool lạ trả lỗi JSON-RPC`);

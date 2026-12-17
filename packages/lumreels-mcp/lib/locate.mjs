@@ -10,12 +10,20 @@ export const MIN_NODE_MAJOR = 22;
 /** Các thư mục ứng viên theo thứ tự ưu tiên: [{ dir, from }]. */
 export function candidates(env = process.env) {
   const out = [];
-  const custom = (env.LUMREELS_DIR || '').trim();
+  const custom = expandHome((env.LUMREELS_DIR || '').trim());
   // Bỏ qua giá trị rỗng hoặc chỗ giữ chưa thay (vd ${user_config.lumreels_dir} của MCPB khi người dùng để trống).
-  if (custom && !custom.startsWith('${')) out.push({ dir: path.resolve(custom), from: 'LUMREELS_DIR' });
+  // Đường dẫn tương đối: giữ nguyên để inspect() báo lỗi (cwd của client MCP không đoán trước được).
+  if (custom && !custom.startsWith('${')) out.push({ dir: path.isAbsolute(custom) ? path.resolve(custom) : custom, from: 'LUMREELS_DIR' });
   if (env.LOCALAPPDATA) out.push({ dir: path.join(env.LOCALAPPDATA, 'LumReels', 'app'), from: 'Windows installer' });
   out.push({ dir: path.join(os.homedir(), '.lumreels', 'app'), from: '~/.lumreels/app' });
   return out;
+}
+
+/** "~", "~/x", "~\x" → thư mục nhà. Shell không mở ~ khi giá trị nằm trong file cấu hình JSON của client MCP. */
+export function expandHome(p) {
+  if (p === '~') return os.homedir();
+  if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(os.homedir(), p.slice(2));
+  return p;
 }
 
 function readJson(file) {
@@ -24,6 +32,7 @@ function readJson(file) {
 
 /** Kiểm 1 thư mục: trả { ok, dir, from, version, problem }. problem = câu giải thích cho người dùng khi chưa dùng được. */
 export function inspect(dir, from) {
+  if (!path.isAbsolute(dir)) return { ok: false, dir, from, problem: `${from} must be an absolute path (got "${dir}"), e.g. C:\\Users\\you\\LumReels\\app or ~/lumreels` };
   const server = path.join(dir, 'mcp', 'server.mjs');
   if (!fs.existsSync(server)) return { ok: false, dir, from, problem: `no LumReels app at ${dir} (mcp/server.mjs missing)` };
   const pkg = readJson(path.join(dir, 'package.json'));

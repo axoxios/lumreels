@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.lumtekvn/lumreels",
   "title": "LumReels",
-  "description": "Turn text into vertical 9:16 MP4 reels: 100+ styles, voice, music, rendered on your own computer.",
+  "description": "Turn text into vertical 9:16 MP4 reels: 160+ styles, voice, music, rendered on your own computer.",
   "websiteUrl": "https://reels.lumtek.net",
   "repository": {
     "url": "https://github.com/lumtekvn/lumreels",
@@ -42,7 +42,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/lumtekvn/lumreels/releases/download/v0.6.0/lumreels-mcp-0.6.0.mcpb",
       "version": "0.6.0",
-      "fileSha256": "2126720c682762537aa446f82d726906be1407bc97ecb094fd08c60a009b32d8",
+      "fileSha256": "b580b14b2182189278cb31e0434e657251390d5c7f3984748c5ca1437dd699d0",
       "transport": {
         "type": "stdio"
       }

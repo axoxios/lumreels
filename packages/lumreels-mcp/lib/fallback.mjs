@@ -6,6 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INSTALL_URL } from './locate.mjs';
 
+const WINDOWS_ZIP = 'https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.zip';
+const UNIX_INSTALL = 'https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/unix/install.sh';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -19,12 +22,14 @@ export function setupMessage(problems = [], version = '') {
   return [
     `LumReels was not found (or is not set up) on this computer, so this tool cannot run yet.${why}`,
     'This MCP package is only a launcher: videos are made by the LumReels app running locally.',
-    'Install it (Windows: one-click installer; macOS/Linux: git clone + npm install), see:',
-    `  ${INSTALL_URL}`,
+    'Install it with one command:',
+    `  Windows: download ${WINDOWS_ZIP}, unzip, double-click LumReels-Setup.cmd`,
+    `  macOS / Linux: curl -fsSL ${UNIX_INSTALL} | bash`,
+    `Or install by hand (git clone + npm install), see ${INSTALL_URL}`,
     'Then restart your MCP client. If you installed it somewhere else, set LUMREELS_DIR to that folder',
     '(the one containing mcp/server.mjs) in this server\'s env config.',
     '',
-    'Máy này chưa có LumReels (hoặc chưa cài xong) nên tool chưa chạy được. Cài theo link trên (Windows có bộ cài 1 chạm),',
+    'Máy này chưa có LumReels (hoặc chưa cài xong) nên tool chưa chạy được. Cài bằng một lệnh như trên (Windows: bộ cài zip; macOS/Linux: lệnh curl),',
     'rồi khởi động lại client MCP. Cài ở thư mục khác thì đặt biến LUMREELS_DIR trỏ tới thư mục đó.',
     version ? `\n(lumreels-mcp ${version})` : '',
   ].join('\n');
